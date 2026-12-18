@@ -103,11 +103,11 @@ To build test artifacts:
 
 To publish a release, create and push a version tag.
 
-For version `1.0.0`:
+For version `1.1.0`:
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 The GitHub Actions workflow builds both platforms and attaches the packaged archives to the release:

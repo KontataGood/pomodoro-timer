@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.1.0] - 2026-12-18
+
+### Added
+- Added focus, short break, and long break mode controls to the mini timer.
+- Added Russian and English labels and active-mode highlighting in the mini timer.
+- Added smooth crossfade transitions when switching between application pages.
+
+### Improved
+- Kept mini timer controls synchronized with the main timer and application theme.
+- Refined the main window layout, sidebar alignment, icon sizing, and card styling.
+- Improved the visual consistency between the sidebar and page cards.
+
+### Fixed
+- Improved sidebar navigation interaction and mini timer visibility controls.
+
 ## [1.0.0] - 2026-11-01
 
 ### Added
@@ -35,8 +50,7 @@ All notable changes to this project are documented in this file.
 
 ### Added
 - Session history stored locally in an SQLite database.
-- History dialog displaying completed focus and break sessions.
-- Session timestamps and durations.
+- History dialog displaying completed sessions, timestamps, and durations.
 
 ### Tests
 - Added automated tests for session history storage and retrieval.

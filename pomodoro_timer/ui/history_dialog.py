@@ -218,8 +218,14 @@ class HistoryDialog(QDialog):
                 background: {c["card"]};
                 color: {c["text"]};
                 border: 1px solid {c["border"]};
-                border-radius: 10px;
-                gridline-color: {c["border"]};
+                border-radius: 14px;
+                gridline-color: transparent;
+                selection-background-color: {c["primary"]};
+                alternate-background-color: {c["background"]};
+            }}
+            QTableWidget::item {{
+                padding: 8px 10px;
+                border-bottom: 1px solid {c["border"]};
             }}
             QHeaderView::section {{
                 background: {c["background"]};

@@ -14,6 +14,7 @@ from PySide6.QtCore import (
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import (
     QApplication,
+    QButtonGroup,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -183,9 +184,9 @@ class MiniTimer(QWidget):
             | Qt.WindowType.WindowStaysOnTopHint
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
-        self.setMinimumSize(280, 170)
-        self.setMaximumSize(280, 170)
-        self.resize(280, 170)
+        self.setMinimumSize(300, 220)
+        self.setMaximumSize(300, 220)
+        self.resize(300, 220)
 
         # Позиция мини-окна сохраняется между запусками приложения.
         self.position_settings = QSettings(
@@ -197,8 +198,8 @@ class MiniTimer(QWidget):
 
         # Внешняя карточка с тонкой рамкой и скруглёнными углами.
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 7, 12, 8)
-        layout.setSpacing(3)
+        layout.setContentsMargins(14, 10, 14, 11)
+        layout.setSpacing(7)
 
         # Заголовок одновременно служит удобной областью для перетаскивания.
         header = QHBoxLayout()
@@ -210,34 +211,75 @@ class MiniTimer(QWidget):
         header.addWidget(self.mode_label)
         header.addStretch(1)
 
-        self.main_window_button = QPushButton("↗")
-        self.main_window_button.setObjectName("iconButton")
-        self.main_window_button.setFixedSize(25, 25)
+        self.main_window_button = QPushButton(
+            translate(self._language(), "mini_open")
+        )
+        self.main_window_button.setObjectName("headerActionButton")
+        self.main_window_button.setFixedSize(78, 27)
         self.main_window_button.setToolTip(
             translate(self._language(), "show_main_window")
         )
         self.main_window_button.clicked.connect(self._show_main_window)
         header.addWidget(self.main_window_button)
+
+        self.close_button = QPushButton(
+            translate(self._language(), "mini_hide")
+        )
+        self.close_button.setObjectName("headerActionButton")
+        self.close_button.setFixedSize(72, 27)
+        self.close_button.setToolTip(
+            translate(self._language(), "close_mini_timer")
+        )
+        self.close_button.clicked.connect(self.hide)
+        header.addWidget(self.close_button)
         layout.addLayout(header)
 
         # Круговой индикатор повторно использует тот же объект таймера.
         self.dial = MiniTimerDial(self.timer, self)
         layout.addWidget(self.dial, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.dial.set_theme(getattr(self.parentWidget(), "theme", "dark"))
 
-        # Нижняя панель управления содержит только компактные кнопки-иконки.
+        # Быстрое переключение режимов использует общий основной таймер.
+        mode_controls = QHBoxLayout()
+        mode_controls.setSpacing(7)
+        self.mode_buttons: dict[TimerMode, QPushButton] = {}
+        self.mode_button_group = QButtonGroup(self)
+        self.mode_button_group.setExclusive(True)
+        mode_labels = {
+            TimerMode.FOCUS: "mini_mode_focus",
+            TimerMode.SHORT_BREAK: "mini_mode_short_break",
+            TimerMode.LONG_BREAK: "mini_mode_long_break",
+        }
+        for mode, translation_key in mode_labels.items():
+            button = QPushButton(translate(self._language(), translation_key))
+            button.setObjectName("modeButton")
+            button.setCheckable(True)
+            button.setFixedHeight(30)
+            button.clicked.connect(
+                lambda checked=False, selected_mode=mode:
+                    self.timer.set_mode(selected_mode)
+            )
+            self.mode_buttons[mode] = button
+            self.mode_button_group.addButton(button)
+            mode_controls.addWidget(button, 1)
+        layout.addLayout(mode_controls)
+
+        # Нижняя панель управления содержит компактные кнопки запуска и сброса.
         controls = QHBoxLayout()
-        controls.setSpacing(8)
+        controls.setSpacing(10)
         controls.addStretch(1)
 
-        self.toggle_button = QPushButton("▶")
-        self.toggle_button.setObjectName("primaryIconButton")
-        self.toggle_button.setFixedSize(70, 30)
+        self.toggle_button = QPushButton()
+        self.toggle_button.setObjectName("primaryActionButton")
+        self.toggle_button.setFixedSize(112, 32)
         self.toggle_button.clicked.connect(self._toggle_timer)
         controls.addWidget(self.toggle_button)
 
-        self.reset_button = QPushButton("↻")
-        self.reset_button.setObjectName("iconButton")
-        self.reset_button.setFixedSize(54, 30)
+        self.reset_button = QPushButton(
+            translate(self._language(), "mini_reset")
+        )
+        self.reset_button.setObjectName("secondaryActionButton")
+        self.reset_button.setFixedSize(88, 32)
         self.reset_button.setToolTip(
             translate(self._language(), "restart")
         )
@@ -298,9 +340,9 @@ class MiniTimer(QWidget):
 
         palettes = {
             "dark": {
-                "background": "#111522",
-                "surface": "#171E32",
-                "border": "#303B5C",
+                "background": "#111827",
+                "surface": "#1B263B",
+                "border": "#394966",
                 "text": "#F3F4FF",
                 "muted": "#AAB5D6",
                 "button": "#242D49",
@@ -308,9 +350,9 @@ class MiniTimer(QWidget):
                 "accent": "#8F7BFF",
             },
             "light": {
-                "background": "#F4F6FB",
+                "background": "#EEF2F8",
                 "surface": "#FFFFFF",
-                "border": "#CBD3E2",
+                "border": "#D1DCEB",
                 "text": "#202536",
                 "muted": "#69738A",
                 "button": "#E8ECF5",
@@ -318,9 +360,9 @@ class MiniTimer(QWidget):
                 "accent": "#7460E8",
             },
             "midnight": {
-                "background": "#090D1B",
-                "surface": "#111A33",
-                "border": "#303D68",
+                "background": "#0B1224",
+                "surface": "#14213D",
+                "border": "#354A78",
                 "text": "#F1F3FF",
                 "muted": "#9BA8D0",
                 "button": "#1B284B",
@@ -338,7 +380,7 @@ class MiniTimer(QWidget):
             MiniTimer {{
                 background-color: {c["surface"]};
                 border: 1px solid {c["border"]};
-                border-radius: 14px;
+                border-radius: 19px;
             }}
             QLabel#modeLabel {{
                 color: {c["muted"]};
@@ -355,7 +397,7 @@ class MiniTimer(QWidget):
                 background-color: {c["button"]};
                 color: {c["text"]};
                 border: 1px solid {c["border"]};
-                border-radius: 9px;
+                border-radius: 11px;
                 font-size: 15px;
                 font-weight: 600;
             }}
@@ -363,21 +405,49 @@ class MiniTimer(QWidget):
                 background-color: {c["hover"]};
                 border-color: {c["accent"]};
             }}
+            QPushButton#modeButton {{
+                font-size: 10px;
+                border-radius: 11px;
+                padding: 3px 5px;
+            }}
+            QPushButton#headerActionButton {{
+                font-size: 10px;
+                font-weight: 700;
+                border-radius: 8px;
+                padding: 2px 6px;
+            }}
+            QPushButton#secondaryActionButton {{
+                font-size: 12px;
+                font-weight: 700;
+                border-radius: 11px;
+            }}
+            QPushButton#modeButton:checked {{
+                background-color: {c["accent"]};
+                color: white;
+                border-color: {c["accent"]};
+            }}
             QPushButton:pressed {{
                 background-color: {c["accent"]};
                 color: white;
             }}
-            QPushButton#primaryIconButton {{
+            QPushButton#primaryActionButton {{
                 background-color: {c["accent"]};
                 color: white;
                 border: none;
-                font-size: 14px;
+                font-size: 12px;
+                font-weight: 700;
+                border-radius: 10px;
             }}
-            QPushButton#primaryIconButton:hover {{
+            QPushButton#primaryActionButton:hover {{
                 background-color: {c["hover"]};
                 border: 1px solid {c["accent"]};
             }}
         """)
+
+    def set_theme(self, theme: str) -> None:
+        """Применяет выбранную тему к карточке и круговому индикатору."""
+        self._apply_theme()
+        self.dial.set_theme(theme)
 
     def _language(self) -> str:
         """Возвращает язык главного окна приложения."""
@@ -400,22 +470,24 @@ class MiniTimer(QWidget):
         self.mode_label.setText(
             translate(self._language(), labels[mode]).upper()
         )
+        for button_mode, button in self.mode_buttons.items():
+            button.setChecked(button_mode == mode)
         self.dial.refresh(self.timer.remaining_seconds)
 
     def _update_running_state(self, running: bool) -> None:
         """Меняет символ основной кнопки в зависимости от состояния."""
-        self.toggle_button.setText("Ⅱ" if running else "▶")
+        action_key = "pause" if running else (
+            "start_focus"
+            if self.timer.mode == TimerMode.FOCUS
+            else "start_long_break"
+            if self.timer.mode == TimerMode.LONG_BREAK
+            else "start_break"
+        )
+        self.toggle_button.setText(
+            translate(self._language(), action_key)
+        )
         self.toggle_button.setToolTip(
-            translate(
-                self._language(),
-                "pause" if running else (
-                    "start_focus"
-                    if self.timer.mode == TimerMode.FOCUS
-                    else "start_long_break"
-                    if self.timer.mode == TimerMode.LONG_BREAK
-                    else "start_break"
-                ),
-            )
+            translate(self._language(), action_key)
         )
 
     def _toggle_timer(self) -> None:
@@ -441,12 +513,31 @@ class MiniTimer(QWidget):
 
     def _retranslate_ui(self) -> None:
         """Обновляет подсказки кнопок после смены языка."""
+        self.main_window_button.setText(
+            translate(self._language(), "mini_open")
+        )
         self.main_window_button.setToolTip(
             translate(self._language(), "show_main_window")
+        )
+        self.close_button.setText(
+            translate(self._language(), "mini_hide")
+        )
+        self.close_button.setToolTip(
+            translate(self._language(), "close_mini_timer")
+        )
+        self.reset_button.setText(
+            translate(self._language(), "mini_reset")
         )
         self.reset_button.setToolTip(
             translate(self._language(), "restart")
         )
+        mode_labels = {
+            TimerMode.FOCUS: "mini_mode_focus",
+            TimerMode.SHORT_BREAK: "mini_mode_short_break",
+            TimerMode.LONG_BREAK: "mini_mode_long_break",
+        }
+        for mode, button in self.mode_buttons.items():
+            button.setText(translate(self._language(), mode_labels[mode]))
         self._update_mode(self.timer.mode)
         self._update_running_state(self.timer.is_running)
 

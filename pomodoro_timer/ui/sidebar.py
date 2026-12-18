@@ -77,7 +77,7 @@ class Sidebar(QFrame):
         # Кнопка раскрытия и сворачивания боковой панели.
         self.toggle_button = QPushButton("☰")
         self.toggle_button.setObjectName("sidebarToggle")
-        self.toggle_button.setFixedHeight(42)
+        self.toggle_button.setFixedSize(46, 46)
         self.toggle_button.setToolTip(
             "Свернуть или раскрыть меню"
         )
@@ -88,7 +88,7 @@ class Sidebar(QFrame):
 
         # Словари позволяют обращаться к кнопкам и подписям по имени раздела.
         self.buttons: dict[str, QPushButton] = {}
-        self.labels: dict[str, QLabel] = {}
+        self.labels: dict[str, QPushButton] = {}
 
         # Основные разделы приложения.
         self._add_navigation_button("timer", "◷", "Timer")
@@ -116,19 +116,31 @@ class Sidebar(QFrame):
         container.setProperty("active", False)
 
         layout = QHBoxLayout(container)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(10)
+        layout.setContentsMargins(2, 2, 2, 2)
+        layout.setSpacing(12)
 
         # Кнопка с иконкой остаётся видимой в компактном режиме.
         button = QPushButton(icon)
         button.setObjectName("sidebarButton")
-        button.setFixedSize(42, 42)
+        button.setFixedSize(46, 46)
         button.setToolTip(title)
 
         # Подпись отображается только в раскрытом режиме.
-        label = QLabel(title)
+        label = QPushButton(title)
         label.setObjectName("sidebarLabel")
+        label.setFlat(True)
+        label.setCursor(Qt.CursorShape.PointingHandCursor)
+        label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        label.setStyleSheet(
+            "QPushButton#sidebarLabel { text-align: left; "
+            "background: transparent; border: none; padding: 0; }"
+            "QPushButton#sidebarLabel:hover { text-decoration: underline; }"
+        )
         label.setVisible(False)
+        label.clicked.connect(
+            lambda checked=False, name=page:
+            self._on_navigation_clicked(name)
+        )
 
         # При нажатии передаём идентификатор выбранного раздела.
         button.clicked.connect(
@@ -136,7 +148,7 @@ class Sidebar(QFrame):
             self._on_navigation_clicked(name)
         )
 
-        layout.addWidget(button)
+        layout.addWidget(button, 0, Qt.AlignmentFlag.AlignHCenter)
         layout.addWidget(label)
         layout.addStretch(1)
 

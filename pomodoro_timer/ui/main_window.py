@@ -12,6 +12,7 @@ from PySide6.QtCore import (
     Qt,
     QTimer,
     QPropertyAnimation,
+    QEasingCurve,
     QRectF,  # Геометрия прямоугольников для столбцов графика
 )
 from PySide6.QtGui import (
@@ -257,6 +258,12 @@ class MainWindow(QMainWindow):
         # Создаём контейнер страниц: в нём будет отображаться только один раздел.
         self.pages = QStackedWidget()
         root_layout.addWidget(self.pages, 1)
+
+        # Безопасный переход: двигается снимок старой страницы,
+        # а не реальные виджеты и их QPainter.
+        self._page_transition = None
+        self._page_transition_overlay = None
+
 
         # Создаём главную страницу таймера.
         content = QWidget()
@@ -1088,6 +1095,7 @@ class MainWindow(QMainWindow):
         self.timer.apply_settings(**self.timer_settings)
         self.setStyleSheet(self._stylesheet())
         self.circular_timer.set_theme(self.theme)
+        self.mini_timer.set_theme(self.theme)
 
         # Переводим интерфейс и обновляем статистику после возможной очистки.
         self._retranslate_ui()
@@ -1450,23 +1458,101 @@ class MainWindow(QMainWindow):
         self.page_indices[page_id] = self.pages.addWidget(page)
 
     def _switch_page(self, page_id: str) -> None:
-        """Переключает центральную область на выбранный раздел."""
+        """Переключает раздел с коротким crossfade старого снимка."""
 
-        # Не переключаемся на неизвестный раздел.
         if page_id not in self.page_indices:
             return
 
-        self.pages.setCurrentIndex(self.page_indices[page_id])
-        self.sidebar.set_active_page(page_id)
+        target_index = self.page_indices[page_id]
+        target_widget = self.pages.widget(target_index)
+        if target_widget is None:
+            return
 
-        # Обновляем записи при каждом открытии страницы истории.
+        current_widget = self.pages.currentWidget()
+        if current_widget is target_widget:
+            self.sidebar.set_active_page(page_id)
+            if page_id == "history":
+                self._refresh_history_page()
+            elif page_id == "statistics":
+                self._refresh_statistics_page()
+            self.settings.setValue("last_page", page_id)
+            return
+
+        # Завершаем предыдущий переход, если пользователь быстро нажимает меню.
+        if self._page_transition is not None:
+            self._page_transition.stop()
+            self._page_transition.deleteLater()
+            self._page_transition = None
+
+        if self._page_transition_overlay is not None:
+            old_overlay = self._page_transition_overlay
+            old_overlay.hide()
+            old_overlay.setGraphicsEffect(None)
+            old_overlay.deleteLater()
+            self._page_transition_overlay = None
+
+        # Захватываем только изображение старой страницы.
+        snapshot = None
+        can_animate = (
+            current_widget is not None
+            and self.isVisible()
+            and self.pages.isVisible()
+            and self.pages.width() > 0
+            and self.pages.height() > 0
+        )
+        if can_animate:
+            snapshot = current_widget.grab()
+
+        # Мгновенно переключаем реальную страницу.
+        self.pages.setCurrentIndex(target_index)
+        self.sidebar.set_active_page(page_id)
+        self.settings.setValue("last_page", page_id)
+
+        # Поверх новой страницы плавно растворяется QLabel со снимком старой.
+        # Эффект применяется только к QLabel, а не к графикам/виджетам страницы.
+        if snapshot is not None and not snapshot.isNull():
+            from PySide6.QtWidgets import QLabel as _TransitionLabel
+
+            overlay = _TransitionLabel(self.pages)
+            overlay.setObjectName("pageTransitionOverlay")
+            overlay.setPixmap(snapshot)
+            overlay.setScaledContents(False)
+            overlay.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            overlay.setGeometry(0, 0, snapshot.width(), snapshot.height())
+            overlay.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            overlay.setStyleSheet("background: transparent;")
+            overlay_effect = QGraphicsOpacityEffect(overlay)
+            overlay_effect.setOpacity(1.0)
+            overlay.setGraphicsEffect(overlay_effect)
+            overlay.show()
+            overlay.raise_()
+
+            animation = QPropertyAnimation(overlay_effect, b"opacity", self)
+            animation.setDuration(155)
+            animation.setStartValue(1.0)
+            animation.setEndValue(0.0)
+            animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+            self._page_transition = animation
+            self._page_transition_overlay = overlay
+
+            def finish_page_transition() -> None:
+                if self._page_transition_overlay is overlay:
+                    self._page_transition_overlay = None
+                    self._page_transition = None
+                overlay.hide()
+                overlay.setGraphicsEffect(None)
+                overlay.deleteLater()
+                animation.deleteLater()
+
+            animation.finished.connect(finish_page_transition)
+            animation.start()
+
+        # Обновляем данные после запуска перехода.
         if page_id == "history":
             self._refresh_history_page()
         elif page_id == "statistics":
             self._refresh_statistics_page()
-
-        # Запоминаем последний открытый раздел.
-        self.settings.setValue("last_page", page_id)
 
     def _save_sidebar_state(self) -> None:
         """Сохраняет состояние раскрытия боковой панели."""
@@ -1779,6 +1865,7 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(self._stylesheet())
         # Применяем новую цветовую тему к круговому таймеру.
         self.circular_timer.set_theme(self.theme)
+        self.mini_timer.set_theme(self.theme)
         self._retranslate_ui()
 
     def _open_history(self) -> None:
@@ -1823,10 +1910,7 @@ class MainWindow(QMainWindow):
         self.mini_timer_button.setToolTip(
             translate(self.language, "mini_timer")
         )
-        self.mini_timer.main_window_button.setText(
-            translate(self.language, "show_main_window")
-        )
-        self.mini_timer._update_running_state(self.timer.is_running)
+        self.mini_timer._retranslate_ui()
 
     def _update_mode(self, mode: TimerMode) -> None:
         """Обновляет заголовок и визуальное выделение выбранного режима."""
@@ -1984,38 +2068,38 @@ class MainWindow(QMainWindow):
         # Для каждой темы задаём палитру; ниже эти значения подставляются в QSS.
         themes = {
             "dark": {
-                "background": "#111318",
+                "background": "#10131B",
                 "text": "#F3F4F6",
-                "card": "#191C23",
-                "border": "#2A2E38",
+                "card": "#1A2030",
+                "border": "#30394D",
                 "muted": "#989EAC",
-                "badge": "#20232B",
+                "badge": "#242C3D",
                 "badge_text": "#B7BBC6",
-                "button": "#252933",
-                "button_hover": "#303541",
+                "button": "#293247",
+                "button_hover": "#35415B",
                 "button_text": "#E1E4EA",
                 "mode_text": "#A7ADBA",
-                "active_bg": "#332120",
-                "active_border": "#A84946",
-                "accent": "#F16B66",
-                "accent_hover": "#FF817B",
+                "active_bg": "#3A292F",
+                "active_border": "#C45E65",
+                "accent": "#FF786F",
+                "accent_hover": "#FF9288",
                 "accent_text": "#171719",
                 "active_text": "#FF8A84",
                 "footer": "#666D7B",
             },
             "light": {
-                "background": "#F4F5F8",
+                "background": "#EEF1F7",
                 "text": "#252936",
-                "card": "#FFFFFF",
-                "border": "#E0E3EB",
+                "card": "#FCFDFF",
+                "border": "#DCE2ED",
                 "muted": "#747B8B",
-                "badge": "#E9ECF2",
+                "badge": "#E6EBF4",
                 "badge_text": "#596174",
-                "button": "#E9ECF2",
-                "button_hover": "#DDE1EA",
+                "button": "#E7ECF5",
+                "button_hover": "#D8E0EF",
                 "button_text": "#343A49",
                 "mode_text": "#626A7B",
-                "active_bg": "#FFE7E5",
+                "active_bg": "#FFE9E6",
                 "active_border": "#E77B75",
                 "accent": "#E76560",
                 "accent_hover": "#D95752",
@@ -2024,21 +2108,21 @@ class MainWindow(QMainWindow):
                 "footer": "#858B99",
             },
             "midnight": {
-                "background": "#0D1020",
+                "background": "#0B1020",
                 "text": "#F0F0FF",
-                "card": "#151A30",
-                "border": "#293152",
+                "card": "#141D38",
+                "border": "#2D3B66",
                 "muted": "#929BC0",
-                "badge": "#1C2340",
+                "badge": "#1D2A4B",
                 "badge_text": "#B5BDE0",
-                "button": "#202744",
-                "button_hover": "#2B3457",
+                "button": "#243154",
+                "button_hover": "#30416D",
                 "button_text": "#E0E5FF",
                 "mode_text": "#A8A5FF",
-                "active_bg": "#30264F",
-                "active_border": "#8275E8",
-                "accent": "#9585FF",
-                "accent_hover": "#AA9DFF",
+                "active_bg": "#30295B",
+                "active_border": "#8F82FF",
+                "accent": "#9B8CFF",
+                "accent_hover": "#B5AAFF",
                 "accent_text": "#111020",
                 "active_text": "#C0B5FF",
                 "footer": "#747DA4",
@@ -2079,7 +2163,7 @@ class MainWindow(QMainWindow):
         QFrame#timerCard {{
             background: {c["card"]};
             border: 1px solid {c["border"]};
-            border-radius: 24px;
+            border-radius: 26px;
         }}
         QLabel#cycleLabel {{
             color: {c["muted"]};
@@ -2098,34 +2182,49 @@ class MainWindow(QMainWindow):
         }}
         QLabel#timeLabel {{
             color: {c["text"]};
-            font-size: 68px;
-            font-weight: 700;
+            font-size: 78px;
+            font-weight: 850;
+            padding: 5px 0 9px 0;
         }}
         QLabel#statusLabel {{
             color: {c["muted"]};
             font-size: 12px;
         }}
         QPushButton {{
-            border: none;
-            border-radius: 10px;
-            padding: 9px 10px;
-            font-weight: 600;
+            border: 1px solid transparent;
+            border-radius: 12px;
+            padding: 10px 12px;
+            font-weight: 650;
+        }}
+        QPushButton:focus {{
+            border: 1px solid {c["active_border"]};
         }}
         QPushButton#modeButton {{
-            background: {c["card"]};
+            background: transparent;
             border: 1px solid {c["border"]};
             color: {c["mode_text"]};
+            border-radius: 16px;
+            padding: 11px 16px;
+            min-height: 20px;
+        }}
+        QPushButton#modeButton:hover {{
+            background: {c["button_hover"]};
+            border-color: {c["active_border"]};
         }}
         QPushButton#modeButton[active="true"] {{
             background: {c["active_bg"]};
-            border: 1px solid {c["active_border"]};
+            border: 2px solid {c["active_border"]};
             color: {c["active_text"]};
+            font-weight: 800;
         }}
         QPushButton#primaryButton {{
-            background: {c["accent"]};
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                stop:0 {c["accent_hover"]}, stop:1 {c["accent"]});
             color: {c["accent_text"]};
             font-size: 14px;
             font-weight: 800;
+            border-radius: 14px;
+            padding: 12px 18px;
         }}
         QPushButton#primaryButton:hover {{
             background: {c["accent_hover"]};
@@ -2139,6 +2238,7 @@ class MainWindow(QMainWindow):
             background: {c["button"]};
             border: 1px solid {c["border"]};
             color: {c["button_text"]};
+            border-radius: 13px;
         }}
         QPushButton#secondaryButton:hover {{
             background: {c["button_hover"]};
@@ -2172,14 +2272,15 @@ class MainWindow(QMainWindow):
             padding: 4px 0;
         }}
         QFrame#historyStatCard {{
-            background: {c["card"]};
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                stop:0 {c["card"]}, stop:1 {c["badge"]});
             border: 1px solid {c["border"]};
-            border-radius: 12px;
+            border-radius: 17px;
         }}
         QFrame#settingsCard {{
             background: {c["card"]};
             border: 1px solid {c["border"]};
-            border-radius: 14px;
+            border-radius: 18px;
         }}
         QWidget#settingsPage {{
             background: {c["background"]};
@@ -2323,16 +2424,17 @@ class MainWindow(QMainWindow):
         }}
                 /* Боковая панель навигации. */
         QFrame#sidebar {{
-            background: {c["card"]};
+            background: {c["background"]};
             border-right: 1px solid {c["border"]};
         }}
 
         /* Кнопка раскрытия боковой панели. */
         QPushButton#sidebarToggle {{
-            background: transparent;
+            background: {c["card"]};
             color: {c["text"]};
-            font-size: 20px;
-            border-radius: 10px;
+            font-size: 23px;
+            border: 1px solid {c["border"]};
+            border-radius: 14px;
         }}
 
         QPushButton#sidebarToggle:hover {{
@@ -2343,23 +2445,25 @@ class MainWindow(QMainWindow):
         QFrame#sidebarItem {{
             background: transparent;
             border: 1px solid transparent;
-            border-radius: 12px;
+            border-radius: 16px;
+            margin: 2px 0;
         }}
 
         /* Активный пункт — единая плашка для иконки и текста. */
         QFrame#sidebarItem[active="true"] {{
-            background: {c["active_bg"]};
-            border: 1px solid {c["active_border"]};
-            border-radius: 12px;
+            background: {c["card"]};
+            border: 1px solid {c["border"]};
+            border-left: 3px solid {c["accent"]};
+            border-radius: 14px;
         }}
 
         /* Кнопки с иконками. */
         QPushButton#sidebarButton {{
             background: transparent;
             color: {c["muted"]};
-            font-size: 19px;
+            font-size: 23px;
             border: none;
-            border-radius: 9px;
+            border-radius: 13px;
             padding: 0;
         }}
 
@@ -2373,10 +2477,12 @@ class MainWindow(QMainWindow):
         }}
 
         /* Подписи разделов. */
-        QLabel#sidebarLabel {{
+        QPushButton#sidebarLabel {{
             color: {c["text"]};
-            font-size: 12px;
-            font-weight: 600;
+            font-size: 13px;
+            font-weight: 650;
+            padding: 8px 4px;
+            text-align: left;
         }}
 
         QFrame#sidebarItem[active="true"] QLabel#sidebarLabel {{

@@ -303,6 +303,18 @@ class SettingsDialog(QDialog):
                 background: {c["background"]};
                 color: {c["text"]};
             }}
+            QGroupBox {{
+                border: 1px solid {c["border"]};
+                border-radius: 14px;
+                margin-top: 12px;
+                padding: 12px;
+                font-weight: 700;
+            }}
+            QGroupBox::title {{
+                subcontrol-origin: margin;
+                left: 12px;
+                padding: 0 6px;
+            }}
             QLabel {{
                 color: {c["text"]};
                 font-size: 13px;
@@ -311,13 +323,13 @@ class SettingsDialog(QDialog):
                 background: {c["field"]};
                 color: {c["text"]};
                 border: 1px solid {c["border"]};
-                border-radius: 8px;
-                padding: 8px;
+                border-radius: 11px;
+                padding: 9px 11px;
             }}
             QPushButton {{
                 border: none;
-                border-radius: 8px;
-                padding: 9px 14px;
+                border-radius: 11px;
+                padding: 10px 16px;
                 font-weight: 600;
             }}
             QPushButton#saveButton {{

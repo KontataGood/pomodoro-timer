@@ -169,3 +169,15 @@ def test_reset_preserves_session_count(qapp):
 
     # Счётчик завершённых сессий не должен измениться.
     assert timer.session_count == 2
+
+
+def test_switching_mode_while_running_pauses_timer(qapp):
+    """Переключение режима останавливает таймер и выбирает новую фазу."""
+    timer = PomodoroTimer()
+    timer.start()
+
+    timer.set_mode(TimerMode.SHORT_BREAK)
+
+    assert not timer.is_running
+    assert timer.mode == TimerMode.SHORT_BREAK
+    assert timer.remaining_seconds == timer.duration_for(TimerMode.SHORT_BREAK)
