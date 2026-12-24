@@ -14,6 +14,7 @@ Pomodoro Timer helps you organize focus sessions and breaks using a clean, minim
 - Session statistics.
 - Russian and English localization.
 - Multiple color themes.
+- Selectable completion sounds with preview playback.
 - System tray integration.
 - Application startup on system login.
 - Custom application icons for Windows and macOS.
@@ -103,11 +104,11 @@ To build test artifacts:
 
 To publish a release, create and push a version tag.
 
-For version `1.1.0`:
+Replace `X.Y.Z` with the version you are preparing to release:
 
 ```bash
-git tag v1.1.0
-git push origin v1.1.0
+git tag vX.Y.Z
+git push origin vX.Y.Z
 ```
 
 The GitHub Actions workflow builds both platforms and attaches the packaged archives to the release:

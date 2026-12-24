@@ -13,12 +13,15 @@ from PySide6.QtCore import (
     QTimer,
     QPropertyAnimation,
     QEasingCurve,
+    QUrl,
     QRectF,  # Геометрия прямоугольников для столбцов графика
 )
 from PySide6.QtGui import (
     QAction, QCloseEvent, QIcon, QPainter, QPen, QBrush, QColor, QFont,
     QPalette, QPixmap,
 )
+from PySide6.QtMultimedia import QSoundEffect
+
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -178,6 +181,18 @@ class MainWindow(QMainWindow):
         else:
             assets_dir = Path(__file__).resolve().parents[2] / "assets"
 
+        self.assets_dir = assets_dir
+        self._sound_effects: dict[str, QSoundEffect] = {}
+        for sound_name in ("classic", "soft", "digital"):
+            effect = QSoundEffect(self)
+            effect.setSource(
+                QUrl.fromLocalFile(
+                    str(assets_dir / "sounds" / f"{sound_name}.wav")
+                )
+            )
+            effect.setVolume(1.0)
+            self._sound_effects[sound_name] = effect
+
         if sys.platform == "darwin":
             self.app_icon_path = assets_dir / "pomodoro_icon_1024.png"
         else:
@@ -187,6 +202,9 @@ class MainWindow(QMainWindow):
 
         # QSettings хранит пользовательские параметры между запусками.
         self.settings = QSettings("KontataGood", "PomodoroTimer")
+        self.completion_sound = self.settings.value(
+            "completion_sound", "classic", type=str
+        )
         # База истории хранится в домашней папке пользователя.
         data_dir = Path.home() / ".pomodoro_timer"
         self.history = SessionHistory(data_dir / "history.db")
@@ -844,6 +862,45 @@ class MainWindow(QMainWindow):
         self.settings_sound_checkbox = QCheckBox()
         behavior_form.addRow(self.settings_sound_checkbox)
 
+        self.settings_sound_type_label = QLabel()
+        sound_choice_row = QHBoxLayout()
+        sound_choice_row.setContentsMargins(0, 0, 0, 0)
+        sound_choice_row.setSpacing(10)
+
+        self.settings_sound_combo = QComboBox()
+        self.settings_sound_combo.addItem("", "classic")
+        self.settings_sound_combo.addItem("", "soft")
+        self.settings_sound_combo.addItem("", "digital")
+        self.settings_sound_combo.setMinimumHeight(38)
+        sound_choice_row.addWidget(self.settings_sound_combo, 1)
+
+        self.settings_sound_preview_button = QPushButton()
+        self.settings_sound_preview_button.setObjectName("secondaryButton")
+        self.settings_sound_preview_button.setMinimumHeight(38)
+        self.settings_sound_preview_button.setMinimumWidth(104)
+        self.settings_sound_preview_button.clicked.connect(
+            self._preview_selected_sound
+        )
+        sound_choice_row.addWidget(self.settings_sound_preview_button)
+
+        sound_choice_widget = QWidget()
+        sound_choice_widget.setObjectName("soundChoiceWidget")
+        sound_choice_widget.setAttribute(
+            Qt.WidgetAttribute.WA_TranslucentBackground, True
+        )
+        sound_choice_widget.setAutoFillBackground(False)
+        sound_choice_widget.setStyleSheet(
+            "QWidget#soundChoiceWidget {"
+            " background: transparent;"
+            " border: none;"
+            " padding: 0px;"
+            "}"
+        )
+        sound_choice_widget.setLayout(sound_choice_row)
+        behavior_form.addRow(
+            self.settings_sound_type_label, sound_choice_widget
+        )
+
         self.settings_notifications_checkbox = QCheckBox()
         behavior_form.addRow(self.settings_notifications_checkbox)
 
@@ -926,6 +983,13 @@ class MainWindow(QMainWindow):
         self.settings_sound_checkbox.setChecked(
             self.settings.value("sound_enabled", True, type=bool)
         )
+        sound_name = self.settings.value(
+            "completion_sound", "classic", type=str
+        )
+        sound_index = self.settings_sound_combo.findData(sound_name)
+        self.settings_sound_combo.setCurrentIndex(
+            sound_index if sound_index >= 0 else 0
+        )
         self.settings_notifications_checkbox.setChecked(
             self.settings.value("notifications_enabled", True, type=bool)
         )
@@ -1001,6 +1065,21 @@ class MainWindow(QMainWindow):
         self.settings_sound_checkbox.setText(
             translate(self.language, "sound_enabled")
         )
+        self.settings_sound_type_label.setText(
+            translate(self.language, "completion_sound")
+        )
+        self.settings_sound_combo.setItemText(
+            0, translate(self.language, "sound_classic")
+        )
+        self.settings_sound_combo.setItemText(
+            1, translate(self.language, "sound_soft")
+        )
+        self.settings_sound_combo.setItemText(
+            2, translate(self.language, "sound_digital")
+        )
+        self.settings_sound_preview_button.setText(
+            translate(self.language, "sound_preview")
+        )
         self.settings_notifications_checkbox.setText(
             translate(self.language, "notifications_enabled")
         )
@@ -1040,6 +1119,7 @@ class MainWindow(QMainWindow):
         )
         new_snap_to_edges = self.settings_snap_checkbox.isChecked()
         new_sound_enabled = self.settings_sound_checkbox.isChecked()
+        new_completion_sound = self.settings_sound_combo.currentData()
         new_notifications_enabled = (
             self.settings_notifications_checkbox.isChecked()
         )
@@ -1068,12 +1148,14 @@ class MainWindow(QMainWindow):
         self.timer_settings = new_timer_settings
         self.history_retention_days = new_retention_days
         self.sound_enabled = new_sound_enabled
+        self.completion_sound = new_completion_sound
         self.notifications_enabled = new_notifications_enabled
 
         # Сохраняем параметры в том же хранилище QSettings.
         self.settings.setValue("language", self.language)
         self.settings.setValue("theme", self.theme)
         self.settings.setValue("sound_enabled", self.sound_enabled)
+        self.settings.setValue("completion_sound", self.completion_sound)
         self.settings.setValue(
             "notifications_enabled", self.notifications_enabled
         )
@@ -2023,6 +2105,24 @@ class MainWindow(QMainWindow):
             )
         self.cycle_label.setText(cycle_text)
 
+    def _play_completion_sound(self) -> None:
+        """Проигрывает выбранный звук завершения фазы."""
+        sound_name = self.completion_sound
+        effect = self._sound_effects.get(sound_name)
+        if effect is None:
+            effect = self._sound_effects.get("classic")
+        if effect is not None:
+            effect.stop()
+            effect.play()
+
+    def _preview_selected_sound(self) -> None:
+        """Проигрывает предварительное прослушивание выбранного звука."""
+        sound_name = self.settings_sound_combo.currentData()
+        effect = self._sound_effects.get(sound_name)
+        if effect is not None:
+            effect.stop()
+            effect.play()
+
     def _phase_completed(self, mode: TimerMode) -> None:
         """Записывает завершённую фазу в историю и обновляет статус."""
         duration = self.timer.duration_for(mode)
@@ -2049,7 +2149,7 @@ class MainWindow(QMainWindow):
         )
 
         if self.sound_enabled:
-            QApplication.beep()
+            self._play_completion_sound()
 
         # Показываем системное уведомление, если настройка включена.
         if (

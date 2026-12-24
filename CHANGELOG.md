@@ -1,3 +1,12 @@
+## [Unreleased]
+
+### Added
+- Added selectable completion sounds (Classic, Soft, Digital) with preview playback.
+- Added Russian and English translations for sound selection.
+
+### Fixed
+- Removed the redundant Windows-only workflow so automated Windows builds consistently use the resource-aware PyInstaller spec.
+
 # Changelog
 
 All notable changes to this project are documented in this file.

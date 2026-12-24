@@ -6,6 +6,9 @@ a = Analysis(
     pathex=[],
     binaries=[],
     datas=[
+        ("assets/sounds/classic.wav", "assets/sounds"),
+        ("assets/sounds/soft.wav", "assets/sounds"),
+        ("assets/sounds/digital.wav", "assets/sounds"),
         ("assets/pomodoro_tray_64.png", "assets"),
         ("assets/pomodoro_icon_1024.png", "assets"),
     ],
