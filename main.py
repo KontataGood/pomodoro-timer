@@ -2,6 +2,8 @@
 import sys
 import ctypes
 
+from pomodoro_timer.version import APP_VERSION
+
 from PySide6.QtWidgets import QApplication
 
 from pomodoro_timer.ui.main_window import MainWindow
@@ -21,6 +23,7 @@ def main() -> int:
 
     # Задаём имя приложения и организации.
     app.setApplicationName("Pomodoro Timer")
+    app.setApplicationVersion(APP_VERSION)
     app.setApplicationDisplayName("Pomodoro Timer")
     app.setOrganizationName("PomodoroTimer")
 

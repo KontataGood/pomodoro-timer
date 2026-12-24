@@ -1,4 +1,4 @@
-## [Unreleased]
+## [1.1.1] - 2026-12-24
 
 ### Added
 - Added selectable completion sounds (Classic, Soft, Digital) with preview playback.
