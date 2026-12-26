@@ -63,6 +63,7 @@ from pomodoro_timer.ui.translations import translate
 
 # Импорт боковой панели навигации.
 from pomodoro_timer.ui.sidebar import Sidebar
+from pomodoro_timer.ui.navigation_controller import NavigationController
 
 # Импорт кругового индикатора времени.
 from pomodoro_timer.ui.circular_timer import CircularTimer
@@ -154,8 +155,6 @@ class MainWindow(QMainWindow):
 
         # Безопасный переход: двигается снимок старой страницы,
         # а не реальные виджеты и их QPainter.
-        self._page_transition = None
-        self._page_transition_overlay = None
 
 
         # Создаём главную страницу таймера.
@@ -335,8 +334,12 @@ class MainWindow(QMainWindow):
         self._create_settings_page()
 
         # Подключаем боковую панель к переключению страниц.
-        self.sidebar.navigation_requested.connect(self._switch_page)
-        self.sidebar.toggle_requested.connect(self._save_sidebar_state)
+        self.navigation = NavigationController(
+            self, self.pages, self.sidebar, self.settings, self.page_indices,
+            self._refresh_history_page, self._refresh_statistics_page,
+        )
+        self.sidebar.navigation_requested.connect(self.navigation.switch_page)
+        self.sidebar.toggle_requested.connect(self.navigation.save_sidebar_state)
 
         # Восстанавливаем состояние панели и последний открытый раздел.
         sidebar_expanded = self.settings.get("sidebar_expanded")
@@ -346,7 +349,7 @@ class MainWindow(QMainWindow):
         saved_page = self.settings.get("last_page")
         if saved_page not in self.page_indices:
             saved_page = "timer"
-        self._switch_page(saved_page)
+        self.navigation.switch_page(saved_page)
 
         self.setCentralWidget(root)
 
@@ -507,110 +510,6 @@ class MainWindow(QMainWindow):
 
         # Запоминаем индекс страницы для быстрого переключения.
         self.page_indices[page_id] = self.pages.addWidget(page)
-
-    def _switch_page(self, page_id: str) -> None:
-        """Переключает раздел с коротким crossfade старого снимка."""
-
-        if page_id not in self.page_indices:
-            return
-
-        target_index = self.page_indices[page_id]
-        target_widget = self.pages.widget(target_index)
-        if target_widget is None:
-            return
-
-        current_widget = self.pages.currentWidget()
-        if current_widget is target_widget:
-            self.sidebar.set_active_page(page_id)
-            if page_id == "history":
-                self._refresh_history_page()
-            elif page_id == "statistics":
-                self._refresh_statistics_page()
-            self.settings.set("last_page", page_id)
-            return
-
-        # Завершаем предыдущий переход, если пользователь быстро нажимает меню.
-        if self._page_transition is not None:
-            self._page_transition.stop()
-            self._page_transition.deleteLater()
-            self._page_transition = None
-
-        if self._page_transition_overlay is not None:
-            old_overlay = self._page_transition_overlay
-            old_overlay.hide()
-            old_overlay.setGraphicsEffect(None)
-            old_overlay.deleteLater()
-            self._page_transition_overlay = None
-
-        # Захватываем только изображение старой страницы.
-        snapshot = None
-        can_animate = (
-            current_widget is not None
-            and self.isVisible()
-            and self.pages.isVisible()
-            and self.pages.width() > 0
-            and self.pages.height() > 0
-        )
-        if can_animate:
-            snapshot = current_widget.grab()
-
-        # Мгновенно переключаем реальную страницу.
-        self.pages.setCurrentIndex(target_index)
-        self.sidebar.set_active_page(page_id)
-        self.settings.set("last_page", page_id)
-
-        # Поверх новой страницы плавно растворяется QLabel со снимком старой.
-        # Эффект применяется только к QLabel, а не к графикам/виджетам страницы.
-        if snapshot is not None and not snapshot.isNull():
-            from PySide6.QtWidgets import QLabel as _TransitionLabel
-
-            overlay = _TransitionLabel(self.pages)
-            overlay.setObjectName("pageTransitionOverlay")
-            overlay.setPixmap(snapshot)
-            overlay.setScaledContents(False)
-            overlay.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-            overlay.setGeometry(0, 0, snapshot.width(), snapshot.height())
-            overlay.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            overlay.setStyleSheet("background: transparent;")
-            overlay_effect = QGraphicsOpacityEffect(overlay)
-            overlay_effect.setOpacity(1.0)
-            overlay.setGraphicsEffect(overlay_effect)
-            overlay.show()
-            overlay.raise_()
-
-            animation = QPropertyAnimation(overlay_effect, b"opacity", self)
-            animation.setDuration(155)
-            animation.setStartValue(1.0)
-            animation.setEndValue(0.0)
-            animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-
-            self._page_transition = animation
-            self._page_transition_overlay = overlay
-
-            def finish_page_transition() -> None:
-                if self._page_transition_overlay is overlay:
-                    self._page_transition_overlay = None
-                    self._page_transition = None
-                overlay.hide()
-                overlay.setGraphicsEffect(None)
-                overlay.deleteLater()
-                animation.deleteLater()
-
-            animation.finished.connect(finish_page_transition)
-            animation.start()
-
-        # Обновляем данные после запуска перехода.
-        if page_id == "history":
-            self._refresh_history_page()
-        elif page_id == "statistics":
-            self._refresh_statistics_page()
-
-    def _save_sidebar_state(self) -> None:
-        """Сохраняет состояние раскрытия боковой панели."""
-        self.settings.set(
-            "sidebar_expanded",
-            self.sidebar.expanded,
-        )
 
     def _setup_tray(self) -> None:
         """Настраивает значок и расширенное меню системного трея."""
