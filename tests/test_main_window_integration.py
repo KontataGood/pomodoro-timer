@@ -40,3 +40,32 @@ def test_main_window_integration(qapp, tmp_path, monkeypatch):
         window.tray_icon.hide()
         window.mini_timer.close()
         window.close()
+
+
+def test_restored_page_and_mini_preferences(qapp, tmp_path, monkeypatch):
+    storage = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
+    settings = SettingsService(storage)
+    settings.set("last_page", "history")
+    settings.set("snap_to_edges", False)
+    monkeypatch.setattr(main_window, "SettingsService", lambda: settings)
+    monkeypatch.setattr(main_window.Path, "home", lambda: tmp_path)
+    window = main_window.MainWindow()
+    try:
+        assert set(window.page_indices) == {"timer", "history"}
+        assert window.pages.currentWidget() is window.history_page
+        assert window.mini_timer.snap_to_edges is False
+        window.show()
+        window.mini_timer.show()
+        window.timer.start()
+        window.close()
+        assert window.timer.is_running
+        assert not window.isVisible()
+        window.timer.pause()
+        window.close()
+        assert not window.mini_timer.isVisible()
+        assert not window.tray_icon.isVisible()
+    finally:
+        window.timer.pause()
+        window.tray_icon.hide()
+        window.mini_timer.close()
+        window.close()
