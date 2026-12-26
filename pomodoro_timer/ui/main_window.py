@@ -13,14 +13,12 @@ from PySide6.QtCore import (
     QTimer,
     QPropertyAnimation,
     QEasingCurve,
-    QUrl,
     QRectF,  # Геометрия прямоугольников для столбцов графика
 )
 from PySide6.QtGui import (
     QAction, QCloseEvent, QIcon, QPainter, QPen, QBrush, QColor, QFont,
     QPalette, QPixmap,
 )
-from PySide6.QtMultimedia import QSoundEffect
 
 from PySide6.QtWidgets import (
     QFrame,
@@ -49,6 +47,7 @@ from PySide6.QtWidgets import (
 )
 
 # Импорты логики таймера, истории и окон интерфейса проекта.
+from pomodoro_timer.services.audio_service import AudioService
 from pomodoro_timer.core.history import SessionHistory
 from pomodoro_timer.core.timer import PomodoroTimer, TimerMode
 from pomodoro_timer.ui.history_dialog import HistoryDialog
@@ -182,16 +181,7 @@ class MainWindow(QMainWindow):
             assets_dir = Path(__file__).resolve().parents[2] / "assets"
 
         self.assets_dir = assets_dir
-        self._sound_effects: dict[str, QSoundEffect] = {}
-        for sound_name in ("classic", "soft", "digital"):
-            effect = QSoundEffect(self)
-            effect.setSource(
-                QUrl.fromLocalFile(
-                    str(assets_dir / "sounds" / f"{sound_name}.wav")
-                )
-            )
-            effect.setVolume(1.0)
-            self._sound_effects[sound_name] = effect
+        self.audio_service = AudioService(assets_dir, self)
 
         if sys.platform == "darwin":
             self.app_icon_path = assets_dir / "pomodoro_icon_1024.png"
@@ -2107,21 +2097,11 @@ class MainWindow(QMainWindow):
 
     def _play_completion_sound(self) -> None:
         """Проигрывает выбранный звук завершения фазы."""
-        sound_name = self.completion_sound
-        effect = self._sound_effects.get(sound_name)
-        if effect is None:
-            effect = self._sound_effects.get("classic")
-        if effect is not None:
-            effect.stop()
-            effect.play()
+        self.audio_service.play_completion(self.completion_sound)
 
     def _preview_selected_sound(self) -> None:
         """Проигрывает предварительное прослушивание выбранного звука."""
-        sound_name = self.settings_sound_combo.currentData()
-        effect = self._sound_effects.get(sound_name)
-        if effect is not None:
-            effect.stop()
-            effect.play()
+        self.audio_service.preview(self.settings_sound_combo.currentData())
 
     def _phase_completed(self, mode: TimerMode) -> None:
         """Записывает завершённую фазу в историю и обновляет статус."""
