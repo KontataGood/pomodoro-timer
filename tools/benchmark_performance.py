@@ -6,6 +6,7 @@ import sqlite3
 from contextlib import closing
 import tempfile
 from pathlib import Path
+from datetime import datetime, timedelta
 from statistics import median
 from time import perf_counter, process_time
 
@@ -117,6 +118,7 @@ def measure_memory(window, process, cycles):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rows", type=int, default=10000, choices=(10000, 100000, 1000000), help="Synthetic database size")
     parser.add_argument("--memory", action="store_true", help="Measure RSS during repeated UI operations")
     parser.add_argument("--cycles", type=int, default=30, help="Number of memory stress cycles")
     parser.add_argument("--cpu", action="store_true", help="Also measure background CPU usage")
@@ -143,12 +145,19 @@ def main():
         root = Path(directory)
         history = SessionHistory(root / "history.db")
         with closing(sqlite3.connect(history.database_path)) as connection, connection:
+            now = datetime.now().astimezone()
+            dates = [(now - timedelta(days=i)).isoformat(timespec="seconds") for i in range(365)]
             connection.executemany(
                 "INSERT INTO sessions(mode,duration_seconds,completed_at) VALUES (?,?,?)",
-                [("focus" if i % 2 == 0 else "short_break", 1500 if i % 2 == 0 else 300,
-                  "2026-01-01T12:00:00+00:00") for i in range(10000)],
+                (("focus" if i % 2 == 0 else "short_break", 1500 if i % 2 == 0 else 300,
+                  dates[i % 365]) for i in range(args.rows)),
             )
-        measure("History read (10000 rows)", lambda: history.get_sessions(1000000))
+        print(f"SQLite dataset: {args.rows} rows, dates spanning 365 days")
+        measure("Legacy full history read", lambda: history.get_sessions(args.rows))
+        measure("SQL summary", history.summary)
+        measure("SQL history (latest 100)", history.filtered_sessions)
+        measure("SQL history (focus, last 7 days)", lambda: history.filtered_sessions("focus", now.date() - timedelta(days=6)))
+        measure("SQL daily focus (14 days)", lambda: history.focus_by_day(now.date() - timedelta(days=13), now.date()))
         measure("Focus count", history.count_completed_focus_sessions)
         from unittest.mock import patch
         settings = SettingsService(QSettings(str(root / "settings.ini"), QSettings.Format.IniFormat))
