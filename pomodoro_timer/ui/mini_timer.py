@@ -4,6 +4,7 @@ from __future__ import annotations
 from PySide6.QtGui import QCloseEvent, QColor, QFont, QPainter, QPen
 from PySide6.QtCore import (
     Property,
+    QAbstractAnimation,
     QEasingCurve,
     QPoint,
     QPropertyAnimation,
@@ -107,16 +108,23 @@ class MiniTimerDial(QWidget):
         target_color = QColor(color)
         self.accent = QColor(target_color)
 
-        if animated and self._ring_color != target_color:
+        if (animated and self.isVisible()
+                and self.color_animation.state() == QAbstractAnimation.State.Running
+                and self.color_animation.endValue() == target_color):
+            return
+        if animated and self.isVisible() and self._ring_color != target_color:
             self.color_animation.stop()
             self.color_animation.setStartValue(self._ring_color)
             self.color_animation.setEndValue(target_color)
             self.color_animation.start()
         else:
-            self._set_ring_color(target_color)
+            self.color_animation.stop()
+            if self._ring_color != target_color:
+                self._set_ring_color(target_color)
 
     def refresh(self, seconds: int | None = None) -> None:
         """Обновляет время и плавно перемещает дугу прогресса."""
+        previous_seconds = self.remaining_seconds
         if seconds is not None:
             self.remaining_seconds = max(0, seconds)
 
@@ -124,12 +132,27 @@ class MiniTimerDial(QWidget):
         elapsed = max(0, min(total, total - self.remaining_seconds))
         target_progress = elapsed / total
 
-        self.progress_animation.stop()
-        self.progress_animation.setStartValue(self._progress)
-        self.progress_animation.setEndValue(target_progress)
-        self.progress_animation.start()
         self._update_mode_color(animated=True)
-        self.update()
+        if previous_seconds != self.remaining_seconds:
+            self.update()
+        if not self.isVisible():
+            self.progress_animation.stop()
+            self._set_progress(target_progress)
+            return
+        if (self.progress_animation.state() == QAbstractAnimation.State.Running
+                and self.progress_animation.endValue() == target_progress):
+            return
+        self.progress_animation.stop()
+        if self._progress != target_progress:
+            self.progress_animation.setStartValue(self._progress)
+            self.progress_animation.setEndValue(target_progress)
+            self.progress_animation.start()
+
+    def hideEvent(self, event) -> None:
+        self.progress_animation.stop()
+        self.color_animation.stop()
+        self.refresh(self.remaining_seconds)
+        super().hideEvent(event)
 
     def paintEvent(self, event) -> None:
         """Рисует тонкое кольцо прогресса и время в центре."""
