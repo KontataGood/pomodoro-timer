@@ -22,7 +22,7 @@ Pomodoro Timer helps you organize focus sessions and breaks using a clean, minim
 
 ## Download
 
-See [GitHub Releases](https://github.com/KontataGood/pomodoro-timer/releases) for published builds. Starting with the planned v1.2.0 release, Windows distribution will include:
+See [GitHub Releases](https://github.com/KontataGood/pomodoro-timer/releases) for published builds. Starting with v1.2.0, releases include:
 
 - `PomodoroTimer-Setup.exe`: recommended per-user installer with Start menu shortcut, optional desktop shortcut, and uninstaller.
 - `PomodoroTimer-Portable.exe`: standalone executable without installation.
