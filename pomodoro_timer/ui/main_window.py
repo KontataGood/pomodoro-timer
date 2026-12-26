@@ -48,6 +48,7 @@ from PySide6.QtWidgets import (
 # Импорты логики таймера, истории и окон интерфейса проекта.
 from pomodoro_timer.services.audio_service import AudioService
 from pomodoro_timer.services.settings_service import SettingsService
+from pomodoro_timer.services.timer_controller import TimerController
 from pomodoro_timer.core.history import SessionHistory
 from pomodoro_timer.core.timer import PomodoroTimer, TimerMode
 from pomodoro_timer.ui.history_dialog import HistoryDialog
@@ -218,7 +219,8 @@ class MainWindow(QMainWindow):
 
         # Создаём основной таймер и отдельное компактное окно таймера.
         self.timer = PomodoroTimer(self, **self.timer_settings)
-        self.mini_timer = MiniTimer(self.timer, self)
+        self.timer_controller = TimerController(self.timer)
+        self.mini_timer = MiniTimer(self.timer, self, controller=self.timer_controller)
 
         self.setWindowTitle("Pomodoro Timer")
 
@@ -402,7 +404,7 @@ class MainWindow(QMainWindow):
         self.reset_button = QPushButton("Reset")
         self.reset_button.setObjectName("secondaryButton")
         self.reset_button.setMinimumHeight(52)
-        self.reset_button.clicked.connect(self.timer.reset)
+        self.reset_button.clicked.connect(self.timer_controller.reset)
 
         controls.addWidget(self.start_button, 2)
         controls.addWidget(self.reset_button, 1)
@@ -1139,7 +1141,7 @@ class MainWindow(QMainWindow):
 
         # Применяем настройки к уже работающим объектам приложения.
         self.mini_timer.snap_to_edges = new_snap_to_edges
-        self.timer.apply_settings(**self.timer_settings)
+        self.timer_controller.apply_settings(**self.timer_settings)
         self.setStyleSheet(self._stylesheet())
         self.circular_timer.set_theme(self.theme)
         self.mini_timer.set_theme(self.theme)
@@ -1636,7 +1638,7 @@ class MainWindow(QMainWindow):
         self.tray_menu.addAction(self.tray_toggle_action)
 
         self.tray_reset_action = QAction(self)
-        self.tray_reset_action.triggered.connect(self.timer.reset)
+        self.tray_reset_action.triggered.connect(self.timer_controller.reset)
         self.tray_menu.addAction(self.tray_reset_action)
 
         self.tray_menu.addSeparator()
@@ -1802,15 +1804,12 @@ class MainWindow(QMainWindow):
         button = QPushButton(text)
         button.setObjectName("modeButton")
         button.setMinimumHeight(38)
-        button.clicked.connect(lambda: self.timer.set_mode(mode))
+        button.clicked.connect(lambda: self.timer_controller.set_mode(mode))
         return button
 
     def _toggle_timer(self) -> None:
         """Переключает таймер между запуском и паузой."""
-        if self.timer.is_running:
-            self.timer.pause()
-        else:
-            self.timer.start()
+        self.timer_controller.toggle()
 
     def _update_time(self, seconds: int) -> None:
         """Обновляет отображение времени в круговом индикаторе."""
@@ -1902,7 +1901,7 @@ class MainWindow(QMainWindow):
         self.mini_timer.snap_to_edges = new_snap_to_edges
 
         # Применяем продолжительность таймера и обновляем интерфейс.
-        self.timer.apply_settings(**self.timer_settings)
+        self.timer_controller.apply_settings(**self.timer_settings)
         self.setStyleSheet(self._stylesheet())
         # Применяем новую цветовую тему к круговому таймеру.
         self.circular_timer.set_theme(self.theme)
