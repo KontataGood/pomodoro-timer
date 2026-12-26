@@ -12,10 +12,18 @@ def test_main_window_integration(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(main_window, "set_autostart", lambda enabled: None)
     window = main_window.MainWindow()
     try:
+        assert set(window.page_indices) == {"timer"}
+        assert window.pages.count() == 1
         for page_id in ("history", "statistics", "settings", "timer"):
             window.navigation.switch_page(page_id)
             assert window.pages.currentIndex() == window.page_indices[page_id]
             assert settings.get("last_page") == page_id
+        assert window.pages.count() == 4
+        history_page = window.history_page
+        window.navigation.switch_page("history")
+        assert window.history_page is history_page
+        assert window.pages.count() == 4
+        window.navigation.switch_page("settings")
         window.settings_page.settings_focus_spin.setValue(35)
         window.settings_page.settings_retention_combo.setCurrentIndex(1)
         window.settings_page.settings_save_button.click()
