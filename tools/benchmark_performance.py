@@ -160,7 +160,10 @@ def main():
             print(f"MainWindow construction: {(perf_counter()-start)*1000:.3f} ms")
             try:
                 if args.memory:
-                    print(f"Memory / before secondary pages: RSS={process.memory_info().rss / 1048576:.3f} MiB")
+                    window.show()
+                    wait_ms(1000)
+                    print(f"Memory / visible before secondary pages: RSS={process.memory_info().rss / 1048576:.3f} MiB")
+                    print(f"Memory / startup pages: {list(window.page_indices)}")
                 window.ensure_page("statistics")
                 window.ensure_page("history")
                 measure("Statistics refresh", window.statistics_page.refresh)
