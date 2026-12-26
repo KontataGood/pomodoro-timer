@@ -17,8 +17,11 @@ class TrayController(QObject):
         self._open_mini_timer = open_mini
         self._toggle_timer = toggle_timer
         self._quit_application = quit_app
+        self._base_pixmap = QPixmap(str(self.tray_icon_path))
+        self._icon_cache: dict[tuple[TimerMode, bool], QIcon] = {}
+        self._last_icon_state: tuple[TimerMode, bool] | None = None
         self.tray_icon = QSystemTrayIcon(self)
-        self.tray_icon.setIcon(QIcon(str(self.tray_icon_path)))
+        self.tray_icon.setIcon(QIcon(self._base_pixmap))
 
         self.tray_menu = QMenu(window)
 
@@ -58,8 +61,6 @@ class TrayController(QObject):
 
         self.notifications_available = QSystemTrayIcon.supportsMessages()
         self._retranslate_tray_menu()
-        self._update_tray_status()
-        self._update_tray_icon()
 
     def _retranslate_tray_menu(self) -> None:
         """Обновляет подписи меню трея на текущем языке."""
@@ -104,10 +105,11 @@ class TrayController(QObject):
             state = "Running" if self.timer.is_running else "Paused"
             action_text = "Pause" if self.timer.is_running else "Resume"
 
-        self.tray_status_action.setText(
-            f"{mode_text} · {time_text} · {state}"
-        )
-        self.tray_toggle_action.setText(action_text)
+        status_text = f"{mode_text} · {time_text} · {state}"
+        if self.tray_status_action.text() != status_text:
+            self.tray_status_action.setText(status_text)
+        if self.tray_toggle_action.text() != action_text:
+            self.tray_toggle_action.setText(action_text)
         self._update_tray_icon()
 
     def _update_tray_icon(self) -> None:
@@ -115,7 +117,15 @@ class TrayController(QObject):
         if not hasattr(self, "tray_icon"):
             return
 
-        pixmap = QPixmap(str(self.tray_icon_path))
+        key = (self.timer.mode, self.timer.is_running)
+        if key == self._last_icon_state:
+            return
+        if key in self._icon_cache:
+            self.tray_icon.setIcon(self._icon_cache[key])
+            self._last_icon_state = key
+            return
+
+        pixmap = self._base_pixmap.copy()
         if pixmap.isNull():
             # Не подменяем иконку пустым изображением, если ресурс не найден.
             return
@@ -171,7 +181,10 @@ class TrayController(QObject):
             )
 
         painter.end()
-        self.tray_icon.setIcon(QIcon(pixmap))
+        icon = QIcon(pixmap)
+        self._icon_cache[key] = icon
+        self.tray_icon.setIcon(icon)
+        self._last_icon_state = key
 
     def _tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         """Открывает главное окно двойным или одиночным кликом по значку."""
