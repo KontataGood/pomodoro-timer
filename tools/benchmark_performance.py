@@ -1,6 +1,7 @@
 """Run from repository root: python -m tools.benchmark_performance."""
 import os
 import sqlite3
+from contextlib import closing
 import tempfile
 from pathlib import Path
 from statistics import median
@@ -30,7 +31,7 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         history = SessionHistory(root / "history.db")
-        with sqlite3.connect(history.database_path) as connection:
+        with closing(sqlite3.connect(history.database_path)) as connection, connection:
             connection.executemany(
                 "INSERT INTO sessions(mode,duration_seconds,completed_at) VALUES (?,?,?)",
                 [("focus" if i % 2 == 0 else "short_break", 1500 if i % 2 == 0 else 300,
