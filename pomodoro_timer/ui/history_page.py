@@ -140,48 +140,18 @@ class HistoryPage(QWidget):
             ]
         )
 
-        # Загружаем историю для точной статистики.
-        # В таблице по-прежнему показываем только 100 последних записей.
-        all_sessions = self.history.get_sessions(limit=1_000_000)
-
-        # Применяем выбранные фильтры только к таблице, не к общей статистике.
         selected_type = self.history_type_filter.currentData()
         selected_period = self.history_period_filter.currentData()
-        filtered_sessions = all_sessions
-
-        if selected_type != "all":
-            filtered_sessions = [
-                session for session in filtered_sessions
-                if session["mode"] == selected_type
-            ]
-
+        period_start = None
         if selected_period != "all":
-            days = int(selected_period)
-            period_start = (
-                    datetime.now().astimezone().date()
-                    - timedelta(days=days - 1)
-            )
-            filtered_sessions = [
-                session for session in filtered_sessions
-                if datetime.fromisoformat(
-                    session["completed_at"]
-                ).astimezone().date() >= period_start
-            ]
-
-        sessions = filtered_sessions[:100]
-
-        focus_sessions = [
-            session for session in all_sessions
-            if session["mode"] == TimerMode.FOCUS.value
-        ]
-        break_sessions = len(all_sessions) - len(focus_sessions)
-        focus_seconds = sum(
-            int(session["duration_seconds"])
-            for session in focus_sessions
+            period_start = datetime.now().astimezone().date() - timedelta(days=int(selected_period) - 1)
+        matching_count, sessions = self.history.filtered_sessions(
+            mode=None if selected_type == "all" else selected_type,
+            start_day=period_start,
+            limit=100,
         )
-
-        # Обновляем три карточки по всем сохранённым записям.
-        self.history_focus_value.setText(str(len(focus_sessions)))
+        focus_count, focus_seconds, break_sessions = self.history.summary()
+        self.history_focus_value.setText(str(focus_count))
 
         total_minutes = focus_seconds // 60
         hours, minutes = divmod(total_minutes, 60)
@@ -236,15 +206,15 @@ class HistoryPage(QWidget):
         if sessions:
             if self.language == "ru":
                 self.history_summary.setText(
-                    f"Записей по фильтру: {len(filtered_sessions)}"
+                    f"Записей по фильтру: {matching_count}"
                     + (f" · показаны последние {len(sessions)}"
-                       if len(filtered_sessions) > len(sessions) else "")
+                       if matching_count > len(sessions) else "")
                 )
             else:
                 self.history_summary.setText(
-                    f"Sessions matching filters: {len(filtered_sessions)}"
+                    f"Sessions matching filters: {matching_count}"
                     + (f" · showing latest {len(sessions)}"
-                       if len(filtered_sessions) > len(sessions) else "")
+                       if matching_count > len(sessions) else "")
                 )
             self.history_table.setVisible(True)
         else:
@@ -293,7 +263,7 @@ class HistoryPage(QWidget):
         for index, label in enumerate(period_labels):
             self.history_period_filter.setItemText(index, label)
 
-        self.history_clear_button.setEnabled(bool(all_sessions))
+        self.history_clear_button.setEnabled(bool(focus_count + break_sessions))
 
     def clear_history(self) -> None:
         """Очищает историю после подтверждения пользователя."""
