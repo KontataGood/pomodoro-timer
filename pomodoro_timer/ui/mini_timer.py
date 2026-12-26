@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from pomodoro_timer.core.timer import PomodoroTimer, TimerMode
+from pomodoro_timer.services.timer_controller import TimerController
 from pomodoro_timer.ui.translations import translate
 
 
@@ -170,9 +171,11 @@ class MiniTimerDial(QWidget):
 class MiniTimer(QWidget):
     """Компактное плавающее окно для управления основным Pomodoro-таймером."""
 
-    def __init__(self, timer: PomodoroTimer, parent=None) -> None:
+    def __init__(self, timer: PomodoroTimer, parent=None, *,
+                 controller: TimerController | None = None) -> None:
         super().__init__(parent)
         self.timer = timer
+        self.controller = controller if controller is not None else TimerController(timer)
         self.snap_to_edges = True
         self._drag_position: QPoint | None = None
 
@@ -257,7 +260,7 @@ class MiniTimer(QWidget):
             button.setFixedHeight(30)
             button.clicked.connect(
                 lambda checked=False, selected_mode=mode:
-                    self.timer.set_mode(selected_mode)
+                    self.controller.set_mode(selected_mode)
             )
             self.mode_buttons[mode] = button
             self.mode_button_group.addButton(button)
@@ -492,14 +495,11 @@ class MiniTimer(QWidget):
 
     def _toggle_timer(self) -> None:
         """Ставит основной таймер на паузу или запускает его."""
-        if self.timer.is_running:
-            self.timer.pause()
-        else:
-            self.timer.start()
+        self.controller.toggle()
 
     def _reset_timer(self) -> None:
         """Сбрасывает текущую фазу основного таймера."""
-        self.timer.reset()
+        self.controller.reset()
 
     def _show_main_window(self) -> None:
         """Скрывает мини-окно и выводит главное окно на передний план."""
