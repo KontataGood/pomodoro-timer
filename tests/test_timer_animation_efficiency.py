@@ -80,3 +80,32 @@ def test_circular_timer_render_cache(qapp):
         assert resized.width() / resized.devicePixelRatio() >= 320
     finally:
         dial.close()
+
+
+def test_mini_dial_render_cache(qapp):
+    timer = PomodoroTimer()
+    dial = MiniTimerDial(timer)
+    try:
+        dial.resize(92, 92)
+        dial.refresh(900)
+        rect = dial._render_geometry()
+        layer = dial._static_background(rect)
+        assert not layer.isNull()
+        assert dial._static_background(rect) is layer
+        pen = dial._get_progress_pen()
+        assert dial._get_progress_pen() is pen
+        dial.progress = 0.41
+        assert dial._static_background(rect) is layer
+        dial.refresh(899)
+        next_layer = dial._static_background(rect)
+        assert next_layer is not layer
+        dial.set_theme("light")
+        assert dial._static_background(rect) is not next_layer
+        assert dial._get_progress_pen() is not pen
+        timer.set_mode(TimerMode.SHORT_BREAK)
+        dial.refresh(200)
+        assert dial.progress == 100 / 300
+        assert dial.progress_animation.state() == STOPPED
+        assert dial.color_animation.state() == STOPPED
+    finally:
+        dial.close()
