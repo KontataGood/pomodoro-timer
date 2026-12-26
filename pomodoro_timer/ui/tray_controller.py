@@ -99,7 +99,7 @@ class TrayController(QObject):
         mode_text = ru_mode if self.language == "ru" else en_mode
 
         if self.language == "ru":
-            state = "Пауза" if self.timer.is_running else "Остановлен"
+            state = "Работает" if self.timer.is_running else "На паузе"
             action_text = "Пауза" if self.timer.is_running else "Продолжить"
         else:
             state = "Running" if self.timer.is_running else "Paused"
