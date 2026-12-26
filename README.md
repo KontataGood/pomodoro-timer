@@ -26,7 +26,7 @@ See [GitHub Releases](https://github.com/KontataGood/pomodoro-timer/releases) fo
 
 - `PomodoroTimer-Setup.exe`: recommended per-user installer with Start menu shortcut, optional desktop shortcut, and uninstaller.
 - `PomodoroTimer-Portable.exe`: standalone executable without installation.
-- `PomodoroTimer-macOS.zip`: macOS application bundle.
+- `PomodoroTimer-macOS.zip`: macOS application bundle. The v1.2.0 build supports Apple Silicon (M-series) Macs only; no Intel Mac build is included.
 
 The Windows installer preserves local history and preferences when uninstalling. Windows builds are currently unsigned; SmartScreen may display a warning.
 
