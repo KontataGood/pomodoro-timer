@@ -412,6 +412,7 @@ class MainWindow(QMainWindow):
         if sys.platform in ("win32", "darwin"):
             self.settings.set("autostart_enabled", new_autostart_enabled)
         self.settings.set("snap_to_edges", new_snap_to_edges)
+        self.settings.set("history_retention_days", self.history_retention_days)
 
         for key, value in self.timer_settings.items():
             self.settings.set(key, value)
