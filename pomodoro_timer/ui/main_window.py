@@ -7,7 +7,6 @@ from datetime import datetime, timedelta
 import sys
 import subprocess
 
-from PySide6.QtCore import QSettings
 from PySide6.QtCore import (
     Qt,
     QTimer,
@@ -48,6 +47,7 @@ from PySide6.QtWidgets import (
 
 # Импорты логики таймера, истории и окон интерфейса проекта.
 from pomodoro_timer.services.audio_service import AudioService
+from pomodoro_timer.services.settings_service import SettingsService
 from pomodoro_timer.core.history import SessionHistory
 from pomodoro_timer.core.timer import PomodoroTimer, TimerMode
 from pomodoro_timer.ui.history_dialog import HistoryDialog
@@ -191,49 +191,30 @@ class MainWindow(QMainWindow):
         self.tray_icon_path = assets_dir / "pomodoro_tray_64.png"
 
         # QSettings хранит пользовательские параметры между запусками.
-        self.settings = QSettings("KontataGood", "PomodoroTimer")
-        self.completion_sound = self.settings.value(
-            "completion_sound", "classic", type=str
-        )
+        self.settings = SettingsService()
+        self.completion_sound = self.settings.get("completion_sound")
         # База истории хранится в домашней папке пользователя.
         data_dir = Path.home() / ".pomodoro_timer"
         self.history = SessionHistory(data_dir / "history.db")
         # Загружаем срок хранения истории. 0 означает бессрочное хранение.
-        self.history_retention_days = self.settings.value(
-            "history_retention_days", 0, type=int
-        )
+        self.history_retention_days = self.settings.get("history_retention_days")
 
         # Загружаем настройку звуковых сигналов.
-        self.sound_enabled = self.settings.value(
-            "sound_enabled", True, type=bool
-        )
+        self.sound_enabled = self.settings.get("sound_enabled")
 
         # Загружаем настройку системных уведомлений.
-        self.notifications_enabled = self.settings.value(
-            "notifications_enabled", True, type=bool
-        )
+        self.notifications_enabled = self.settings.get("notifications_enabled")
 
         # Удаляем старые записи, если пользователь включил ограничение.
         if self.history_retention_days > 0:
             self.history.delete_sessions_older_than(
                 self.history_retention_days
             )
-        self.language = self.settings.value("language", "en", type=str)
-        self.theme = self.settings.value("theme", "dark", type=str)
+        self.language = self.settings.get("language")
+        self.theme = self.settings.get("theme")
 
         # Читаем длительность фаз и число фокус-сессий до длинного перерыва.
-        self.timer_settings = {
-            "focus_minutes": self.settings.value("focus_minutes", 25, type=int),
-            "short_break_minutes": self.settings.value(
-                "short_break_minutes", 5, type=int
-            ),
-            "long_break_minutes": self.settings.value(
-                "long_break_minutes", 15, type=int
-            ),
-            "sessions_before_long_break": self.settings.value(
-                "sessions_before_long_break", 4, type=int
-            ),
-        }
+        self.timer_settings = self.settings.timer_settings()
 
         # Создаём основной таймер и отдельное компактное окно таймера.
         self.timer = PomodoroTimer(self, **self.timer_settings)
@@ -454,13 +435,11 @@ class MainWindow(QMainWindow):
         self.sidebar.toggle_requested.connect(self._save_sidebar_state)
 
         # Восстанавливаем состояние панели и последний открытый раздел.
-        sidebar_expanded = self.settings.value(
-            "sidebar_expanded", False, type=bool
-        )
+        sidebar_expanded = self.settings.get("sidebar_expanded")
         if sidebar_expanded:
             self.sidebar.set_expanded(True)
 
-        saved_page = self.settings.value("last_page", "timer", type=str)
+        saved_page = self.settings.get("last_page")
         if saved_page not in self.page_indices:
             saved_page = "timer"
         self._switch_page(saved_page)
@@ -937,8 +916,8 @@ class MainWindow(QMainWindow):
             return
 
         # Читаем актуальные значения из QSettings.
-        language = self.settings.value("language", self.language, type=str)
-        theme = self.settings.value("theme", self.theme, type=str)
+        language = self.settings.get("language", self.language)
+        theme = self.settings.get("theme", self.theme)
 
         self.settings_language_combo.setCurrentIndex(
             max(0, self.settings_language_combo.findData(language))
@@ -948,43 +927,39 @@ class MainWindow(QMainWindow):
         )
 
         self.settings_focus_spin.setValue(
-            self.settings.value("focus_minutes", 25, type=int)
+            self.settings.get("focus_minutes")
         )
         self.settings_short_break_spin.setValue(
-            self.settings.value("short_break_minutes", 5, type=int)
+            self.settings.get("short_break_minutes")
         )
         self.settings_long_break_spin.setValue(
-            self.settings.value("long_break_minutes", 15, type=int)
+            self.settings.get("long_break_minutes")
         )
         self.settings_sessions_spin.setValue(
-            self.settings.value("sessions_before_long_break", 4, type=int)
+            self.settings.get("sessions_before_long_break")
         )
 
-        retention = self.settings.value(
-            "history_retention_days", 0, type=int
-        )
+        retention = self.settings.get("history_retention_days")
         self.settings_retention_combo.setCurrentIndex(
             max(0, self.settings_retention_combo.findData(retention))
         )
 
         self.settings_snap_checkbox.setChecked(
-            self.settings.value("snap_to_edges", True, type=bool)
+            self.settings.get("snap_to_edges")
         )
         self.settings_sound_checkbox.setChecked(
-            self.settings.value("sound_enabled", True, type=bool)
+            self.settings.get("sound_enabled")
         )
-        sound_name = self.settings.value(
-            "completion_sound", "classic", type=str
-        )
+        sound_name = self.settings.get("completion_sound")
         sound_index = self.settings_sound_combo.findData(sound_name)
         self.settings_sound_combo.setCurrentIndex(
             sound_index if sound_index >= 0 else 0
         )
         self.settings_notifications_checkbox.setChecked(
-            self.settings.value("notifications_enabled", True, type=bool)
+            self.settings.get("notifications_enabled")
         )
         self.settings_autostart_checkbox.setChecked(
-            self.settings.value("autostart_enabled", False, type=bool)
+            self.settings.get("autostart_enabled")
         )
 
     def _retranslate_settings_page(self) -> None:
@@ -1142,19 +1117,19 @@ class MainWindow(QMainWindow):
         self.notifications_enabled = new_notifications_enabled
 
         # Сохраняем параметры в том же хранилище QSettings.
-        self.settings.setValue("language", self.language)
-        self.settings.setValue("theme", self.theme)
-        self.settings.setValue("sound_enabled", self.sound_enabled)
-        self.settings.setValue("completion_sound", self.completion_sound)
-        self.settings.setValue(
+        self.settings.set("language", self.language)
+        self.settings.set("theme", self.theme)
+        self.settings.set("sound_enabled", self.sound_enabled)
+        self.settings.set("completion_sound", self.completion_sound)
+        self.settings.set(
             "notifications_enabled", self.notifications_enabled
         )
         if sys.platform in ("win32", "darwin"):
-            self.settings.setValue("autostart_enabled", new_autostart_enabled)
-        self.settings.setValue("snap_to_edges", new_snap_to_edges)
+            self.settings.set("autostart_enabled", new_autostart_enabled)
+        self.settings.set("snap_to_edges", new_snap_to_edges)
 
         for key, value in self.timer_settings.items():
-            self.settings.setValue(key, value)
+            self.settings.set(key, value)
 
         # Применяем срок хранения истории, если он ограничен.
         if self.history_retention_days > 0:
@@ -1547,7 +1522,7 @@ class MainWindow(QMainWindow):
                 self._refresh_history_page()
             elif page_id == "statistics":
                 self._refresh_statistics_page()
-            self.settings.setValue("last_page", page_id)
+            self.settings.set("last_page", page_id)
             return
 
         # Завершаем предыдущий переход, если пользователь быстро нажимает меню.
@@ -1578,7 +1553,7 @@ class MainWindow(QMainWindow):
         # Мгновенно переключаем реальную страницу.
         self.pages.setCurrentIndex(target_index)
         self.sidebar.set_active_page(page_id)
-        self.settings.setValue("last_page", page_id)
+        self.settings.set("last_page", page_id)
 
         # Поверх новой страницы плавно растворяется QLabel со снимком старой.
         # Эффект применяется только к QLabel, а не к графикам/виджетам страницы.
@@ -1628,7 +1603,7 @@ class MainWindow(QMainWindow):
 
     def _save_sidebar_state(self) -> None:
         """Сохраняет состояние раскрытия боковой панели."""
-        self.settings.setValue(
+        self.settings.set(
             "sidebar_expanded",
             self.sidebar.expanded,
         )
@@ -1852,13 +1827,9 @@ class MainWindow(QMainWindow):
         """Открывает настройки и сохраняет изменения после подтверждения."""
         # Читаем сохранённую настройку прилипания.
         # Если пользователь ещё не менял её, по умолчанию прилипание включено.
-        snap_to_edges = self.settings.value(
-            "snap_to_edges", True, type=bool
-        )
+        snap_to_edges = self.settings.get("snap_to_edges")
 
-        sound_enabled = self.settings.value(
-            "sound_enabled", True, type=bool
-        )
+        sound_enabled = self.settings.get("sound_enabled")
 
         # Создаём диалог настроек и передаём ему текущие параметры приложения.
         dialog = SettingsDialog(
@@ -1895,23 +1866,21 @@ class MainWindow(QMainWindow):
         self.theme = new_theme
 
         # Сохраняем язык и тему, чтобы они восстановились при следующем запуске.
-        self.settings.setValue("language", self.language)
-        self.settings.setValue("theme", self.theme)
+        self.settings.set("language", self.language)
+        self.settings.set("theme", self.theme)
         self.sound_enabled = new_sound_enabled
-        self.settings.setValue("sound_enabled", self.sound_enabled)
+        self.settings.set("sound_enabled", self.sound_enabled)
         self.notifications_enabled = new_notifications_enabled
-        self.settings.setValue(
+        self.settings.set(
             "notifications_enabled",
             self.notifications_enabled,
         )
         self.history_retention_days = new_history_retention_days
 
         # Загружаем настройку звуковых сигналов.
-        self.sound_enabled = self.settings.value(
-            "sound_enabled", True, type=bool
-        )
+        self.sound_enabled = self.settings.get("sound_enabled")
 
-        self.settings.setValue(
+        self.settings.set(
             "history_retention_days",
             self.history_retention_days,
         )
@@ -1924,10 +1893,10 @@ class MainWindow(QMainWindow):
 
         # Сохраняем продолжительность фокуса и перерывов.
         for key, value in self.timer_settings.items():
-            self.settings.setValue(key, value)
+            self.settings.set(key, value)
 
         # Сохраняем настройку прилипания в постоянное хранилище QSettings.
-        self.settings.setValue("snap_to_edges", new_snap_to_edges)
+        self.settings.set("snap_to_edges", new_snap_to_edges)
 
         # Сразу применяем новое поведение к открытому мини-таймеру.
         self.mini_timer.snap_to_edges = new_snap_to_edges
