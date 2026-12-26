@@ -52,7 +52,7 @@ class FakeSoundEffect:
 
 @pytest.fixture
 def audio(qapp, monkeypatch, tmp_path):
-    monkeypatch.setattr(audio_service, "QSoundEffect", FakeSoundEffect)
+    monkeypatch.setattr(audio_service, "_sound_effect_type", lambda: FakeSoundEffect)
     return audio_service.AudioService(tmp_path)
 
 
@@ -108,3 +108,13 @@ def test_load_error_clears_pending(audio, monkeypatch):
     effect.change_status(FakeSoundEffect.Status.Error)
     assert not audio._pending
     assert not effect.calls
+
+
+def test_constructor_does_not_load_multimedia(qapp, monkeypatch, tmp_path):
+    def unexpected():
+        raise AssertionError("Multimedia loaded during startup")
+
+    monkeypatch.setattr(audio_service, "_sound_effect_type", unexpected)
+    service = audio_service.AudioService(tmp_path)
+    service.preview(None)
+    assert not service._effects
