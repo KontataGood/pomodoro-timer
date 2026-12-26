@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -20,7 +21,8 @@ class SessionHistory:
         # Убеждаемся, что таблица для хранения сессий существует.
         self._initialize_database()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self):
         """Открывает соединение с базой данных SQLite."""
 
         connection = sqlite3.connect(self.database_path)
@@ -28,7 +30,11 @@ class SessionHistory:
         # Позволяет обращаться к столбцам результата по их именам.
         connection.row_factory = sqlite3.Row
 
-        return connection
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
 
     def _initialize_database(self) -> None:
         """Создаёт таблицу sessions, если её ещё нет."""
