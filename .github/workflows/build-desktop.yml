@@ -5,11 +5,12 @@ on:
   push:
     branches:
       - main
+      - develop
     tags:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-windows:
@@ -114,6 +115,9 @@ jobs:
         run: |
           python -m PyInstaller --noconfirm --clean --distpath dist --workpath build PomodoroTimer.spec
 
+      - name: Smoke test macOS bundle
+        run: python -m tools.benchmark_startup --exe dist/PomodoroTimer.app/Contents/MacOS/PomodoroTimer --offscreen --repeats 1
+
       - name: Package macOS app
         run: |
           ditto -c -k --sequesterRsrc --keepParent dist/PomodoroTimer.app PomodoroTimer-macOS.zip
@@ -128,6 +132,8 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
+    permissions:
+      contents: write
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build-windows, build-macos]
     runs-on: ubuntu-latest
