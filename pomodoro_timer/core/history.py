@@ -41,6 +41,7 @@ class SessionHistory:
 
         # Контекстный менеджер управляет транзакцией соединения.
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS sessions (
@@ -59,15 +60,73 @@ class SessionHistory:
                 "CREATE INDEX IF NOT EXISTS sessions_mode_time ON sessions(mode, julianday(completed_at))"
             )
 
-    def summary(self) -> tuple[int, int, int]:
-        """Return focus count, focus seconds and non-focus count."""
-        with self._connect() as connection:
-            row = connection.execute("""
-                SELECT COUNT(*), COUNT(CASE WHEN mode = 'focus' THEN 1 END),
-                       COALESCE(SUM(CASE WHEN mode = 'focus' THEN duration_seconds ELSE 0 END), 0)
+            self._initialize_summary(connection)
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS sessions_focus_time_duration ON sessions(julianday(completed_at), duration_seconds) WHERE mode = 'focus'"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS sessions_time ON sessions(julianday(completed_at))"
+            )
+
+    @staticmethod
+    def _initialize_summary(connection):
+        """Install transactional counters and backfill existing history once."""
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS session_summary (
+                id INTEGER PRIMARY KEY CHECK(id = 1),
+                focus_count INTEGER NOT NULL,
+                focus_seconds INTEGER NOT NULL,
+                break_count INTEGER NOT NULL
+            )
+        """)
+        if connection.execute("SELECT id FROM session_summary WHERE id = 1").fetchone() is None:
+            connection.execute("""
+                INSERT INTO session_summary
+                SELECT 1, COUNT(CASE WHEN mode = 'focus' THEN 1 END),
+                       COALESCE(SUM(CASE WHEN mode = 'focus' THEN duration_seconds ELSE 0 END), 0),
+                       COUNT(CASE WHEN mode != 'focus' THEN 1 END)
                 FROM sessions
-            """).fetchone()
-        return row[1], row[2], row[0] - row[1]
+            """)
+        connection.execute("""
+            CREATE TRIGGER IF NOT EXISTS sessions_summary_insert
+            AFTER INSERT ON sessions BEGIN
+                UPDATE session_summary SET
+                    focus_count = focus_count + (NEW.mode = 'focus'),
+                    focus_seconds = focus_seconds + CASE WHEN NEW.mode = 'focus' THEN NEW.duration_seconds ELSE 0 END,
+                    break_count = break_count + (NEW.mode != 'focus')
+                WHERE id = 1;
+            END
+        """)
+        connection.execute("""
+            CREATE TRIGGER IF NOT EXISTS sessions_summary_delete
+            AFTER DELETE ON sessions BEGIN
+                UPDATE session_summary SET
+                    focus_count = focus_count - (OLD.mode = 'focus'),
+                    focus_seconds = focus_seconds - CASE WHEN OLD.mode = 'focus' THEN OLD.duration_seconds ELSE 0 END,
+                    break_count = break_count - (OLD.mode != 'focus')
+                WHERE id = 1;
+            END
+        """)
+        connection.execute("""
+            CREATE TRIGGER IF NOT EXISTS sessions_summary_update
+            AFTER UPDATE OF mode, duration_seconds ON sessions BEGIN
+                UPDATE session_summary SET
+                    focus_count = focus_count - (OLD.mode = 'focus') + (NEW.mode = 'focus'),
+                    focus_seconds = focus_seconds
+                        - CASE WHEN OLD.mode = 'focus' THEN OLD.duration_seconds ELSE 0 END
+                        + CASE WHEN NEW.mode = 'focus' THEN NEW.duration_seconds ELSE 0 END,
+                    break_count = break_count - (OLD.mode != 'focus') + (NEW.mode != 'focus')
+                WHERE id = 1;
+            END
+        """)
+
+    def summary(self) -> tuple[int, int, int]:
+        """Return persisted focus count, focus seconds and non-focus count."""
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT focus_count, focus_seconds, break_count FROM session_summary WHERE id = 1"
+            ).fetchone()
+        return tuple(row)
 
     def filtered_sessions(self, mode=None, start_day=None, limit=100):
         """Return matching count and bounded rows, ordered by insertion ID."""
@@ -82,7 +141,16 @@ class SessionHistory:
         where = " WHERE " + " AND ".join(conditions) if conditions else ""
         with self._connect() as connection:
             connection.execute("BEGIN")
-            count = connection.execute("SELECT COUNT(*) FROM sessions" + where, params).fetchone()[0]
+            if not conditions:
+                count = connection.execute(
+                    "SELECT focus_count + break_count FROM session_summary WHERE id = 1"
+                ).fetchone()[0]
+            elif mode == "focus" and start_day is None:
+                count = connection.execute(
+                    "SELECT focus_count FROM session_summary WHERE id = 1"
+                ).fetchone()[0]
+            else:
+                count = connection.execute("SELECT COUNT(*) FROM sessions" + where, params).fetchone()[0]
             rows = connection.execute(
                 "SELECT id, mode, duration_seconds, completed_at FROM sessions" + where
                 + " ORDER BY id DESC LIMIT ?", (*params, limit)
@@ -101,7 +169,7 @@ class SessionHistory:
                 end = datetime.combine(day + timedelta(days=1), datetime.min.time()).astimezone().isoformat()
                 row = connection.execute("""
                     SELECT COALESCE(SUM(duration_seconds), 0), COUNT(*)
-                    FROM sessions WHERE mode = 'focus'
+                    FROM sessions INDEXED BY sessions_focus_time_duration WHERE mode = 'focus'
                     AND julianday(completed_at) >= julianday(?)
                     AND julianday(completed_at) < julianday(?)
                 """, (start, end)).fetchone()
@@ -146,18 +214,7 @@ class SessionHistory:
     def count_completed_focus_sessions(self) -> int:
         """Возвращает количество записанных фокус-сессий."""
 
-        with self._connect() as connection:
-            row = connection.execute(
-                """
-                SELECT COUNT(*)
-                FROM sessions
-                WHERE mode = ?
-                """,
-                ("focus",),
-            ).fetchone()
-
-        # COUNT(*) возвращает число записей, соответствующих условию.
-        return row[0]
+        return self.summary()[0]
 
     def clear_history(self) -> None:
         """Удаляет все записи из истории сессий."""
