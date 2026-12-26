@@ -34,3 +34,37 @@ def test_tray_controller(qapp, tmp_path):
     finally:
         tray.tray_icon.hide()
         window.close()
+
+
+def test_tray_icon_cache(qapp, tmp_path):
+    window = QWidget()
+    icon_path = tmp_path / "icon.png"
+    pixmap = QPixmap(64, 64)
+    pixmap.fill(QColor("black"))
+    assert pixmap.save(str(icon_path))
+    timer = Mock(remaining_seconds=1500, mode=TimerMode.FOCUS, is_running=False)
+    tray = TrayController(window, timer, Mock(), icon_path, "en",
+                          Mock(), Mock(), Mock(), Mock())
+    try:
+        initial_key = tray.tray_icon.icon().cacheKey()
+        for seconds in range(1499, 1399, -1):
+            timer.remaining_seconds = seconds
+            tray._update_tray_status()
+            assert tray.tray_icon.icon().cacheKey() == initial_key
+        assert tray.tray_status_action.text() == "Focus · 23:20 · Paused"
+        assert len(tray._icon_cache) == 1
+        for mode in TimerMode:
+            for running in (False, True):
+                timer.mode = mode
+                timer.is_running = running
+                tray._update_tray_status()
+                assert not tray.tray_icon.icon().isNull()
+        assert len(tray._icon_cache) == 6
+        assert len({icon.cacheKey() for icon in tray._icon_cache.values()}) == 6
+        timer.mode = TimerMode.FOCUS
+        timer.is_running = False
+        tray._update_tray_status()
+        assert tray.tray_icon.icon().cacheKey() == initial_key
+    finally:
+        tray.tray_icon.hide()
+        window.close()
