@@ -10,7 +10,8 @@ Pomodoro Timer helps you organize focus sessions and breaks using a clean, minim
 - Automatic switching between focus and break sessions.
 - Session counter.
 - Local session history stored in SQLite.
-- History dialog with completed sessions, timestamps, and durations.
+- Filterable session history and daily focus statistics.
+- Floating mini timer synchronized with the main window and system tray.
 - Session statistics.
 - Russian and English localization.
 - Multiple color themes.
@@ -18,6 +19,16 @@ Pomodoro Timer helps you organize focus sessions and breaks using a clean, minim
 - System tray integration.
 - Application startup on system login.
 - Custom application icons for Windows and macOS.
+
+## Download
+
+See [GitHub Releases](https://github.com/KontataGood/pomodoro-timer/releases) for published builds. Starting with the planned v1.2.0 release, Windows distribution will include:
+
+- `PomodoroTimer-Setup.exe`: recommended per-user installer with Start menu shortcut, optional desktop shortcut, and uninstaller.
+- `PomodoroTimer-Portable.exe`: standalone executable without installation.
+- `PomodoroTimer-macOS.zip`: macOS application bundle.
+
+The Windows installer preserves local history and preferences when uninstalling. Windows builds are currently unsigned; SmartScreen may display a warning.
 
 ## Requirements
 
@@ -72,6 +83,19 @@ The resulting application is available at:
 dist/PomodoroTimer.exe
 ```
 
+### Build the Windows installer
+
+Install Inno Setup 6 and PyInstaller, then run in PowerShell from the repository root:
+
+```powershell
+python -m pip install -r requirements.txt pyinstaller
+python -m PyInstaller --noconfirm --clean PomodoroTimer_Windows_OneDir.spec
+$version = python -c "from pomodoro_timer.version import APP_VERSION; print(APP_VERSION)"
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" installer/PomodoroTimer.iss
+```
+
+The installer is written to `dist/installer/PomodoroTimer-Setup.exe`. The uncompressed OneDir build is in `dist/PomodoroTimer-OneDir/`.
+
 ## Build for macOS
 
 On macOS, run:
@@ -111,10 +135,7 @@ git tag vX.Y.Z
 git push origin vX.Y.Z
 ```
 
-The GitHub Actions workflow builds both platforms and attaches the packaged archives to the release:
-
-- `PomodoroTimer-Windows.zip`
-- `PomodoroTimer-macOS.zip`
+The release workflow builds and tests both platforms before attaching the Windows installer, portable executable, and macOS ZIP listed above. The develop branch also has a regression-test workflow and a Windows installer preview workflow.
 
 ## Tests
 
@@ -130,12 +151,39 @@ Run the test suite:
 python -m pytest -q
 ```
 
+## Performance
+
+Development measurements on one Windows 11 PC (not guaranteed on other systems):
+
+| Metric | Earlier measurement | Final development measurement |
+| --- | ---: | ---: |
+| Main timer CPU (one logical core) | 31.256% | 3.434% |
+| Mini timer CPU | 3.126% | 0.781% |
+| Both windows CPU | 37.667% | 3.127% |
+| MainWindow construction | 775.470 ms | 63.017 ms |
+| Statistics refresh (10,000 rows) | 49.989 ms | 1.550 ms |
+| History refresh (10,000 rows) | 32.952 ms | 5.226 ms |
+
+The median full startup measured over five runs was 0.941 s for OneDir and 2.656 s for OneFile. Readiness means the first event-loop callback after showing the window, not physical screen presentation. The 100-cycle memory test grew by 0.113 MiB after warm-up; this does not prove absence of leaks. Measurements were taken at different development stages and are indicative rather than controlled A/B comparisons.
+
+SQLite migration of one million synthetic legacy records took 4.727 s, with integrity and summary checks passing. Indexes increased database size from 44.500 to 115.391 MiB.
+
+Reproduce with disposable test data:
+
+```bash
+python -m pip install psutil
+python -m tools.benchmark_performance --cpu --memory --native --rows 10000 --cycles 100
+python -m tools.benchmark_migration
+python -m tools.benchmark_startup
+```
+
 ## Technologies
 
 - Python
 - PySide6 / Qt
 - SQLite
 - PyInstaller
+- Inno Setup (Windows installer)
 - GitHub Actions
 
 ## Project Structure
@@ -144,17 +192,20 @@ python -m pytest -q
 pomodoro-timer/
 ├── .github/
 │   └── workflows/
-│       └── build-desktop.yml
 ├── assets/
 ├── pomodoro_timer/
 │   ├── core/
+│   ├── services/
 │   └── ui/
+├── installer/
+├── tools/
 ├── tests/
 ├── main.py
 ├── requirements.txt
 ├── build_windows.bat
 ├── build_macos.sh
 ├── PomodoroTimer_Windows.spec
+├── PomodoroTimer_Windows_OneDir.spec
 ├── PomodoroTimer.spec
 ├── README.md
 └── CHANGELOG.md
@@ -162,9 +213,8 @@ pomodoro-timer/
 
 ## Roadmap
 
-- Sound notifications.
-- Desktop notifications.
-- Persistent daily statistics.
+- Experience and usability improvements (v1.3.0).
+- Expanded customization (v2.0.0).
 - Code signing and notarization for macOS distribution.
 
 ## License
