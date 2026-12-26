@@ -52,6 +52,62 @@ class SessionHistory:
                 """
             )
 
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS sessions_mode_id ON sessions(mode, id)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS sessions_mode_time ON sessions(mode, julianday(completed_at))"
+            )
+
+    def summary(self) -> tuple[int, int, int]:
+        """Return focus count, focus seconds and non-focus count."""
+        with self._connect() as connection:
+            row = connection.execute("""
+                SELECT COUNT(*), COUNT(CASE WHEN mode = 'focus' THEN 1 END),
+                       COALESCE(SUM(CASE WHEN mode = 'focus' THEN duration_seconds ELSE 0 END), 0)
+                FROM sessions
+            """).fetchone()
+        return row[1], row[2], row[0] - row[1]
+
+    def filtered_sessions(self, mode=None, start_day=None, limit=100):
+        """Return matching count and bounded rows, ordered by insertion ID."""
+        conditions, params = [], []
+        if mode is not None:
+            conditions.append("mode = ?")
+            params.append(mode)
+        if start_day is not None:
+            # Convert local midnight to an absolute instant, including DST.
+            conditions.append("julianday(completed_at) >= julianday(?)")
+            params.append(datetime.combine(start_day, datetime.min.time()).astimezone().isoformat())
+        where = " WHERE " + " AND ".join(conditions) if conditions else ""
+        with self._connect() as connection:
+            connection.execute("BEGIN")
+            count = connection.execute("SELECT COUNT(*) FROM sessions" + where, params).fetchone()[0]
+            rows = connection.execute(
+                "SELECT id, mode, duration_seconds, completed_at FROM sessions" + where
+                + " ORDER BY id DESC LIMIT ?", (*params, limit)
+            ).fetchall()
+        return count, [dict(row) for row in rows]
+
+    def focus_by_day(self, first_day, last_day):
+        """Aggregate focus by local calendar day using explicit midnight boundaries."""
+        days = [first_day + timedelta(days=i)
+                for i in range((last_day - first_day).days + 1)]
+        result = {}
+        with self._connect() as connection:
+            connection.execute("BEGIN")
+            for day in days:
+                start = datetime.combine(day, datetime.min.time()).astimezone().isoformat()
+                end = datetime.combine(day + timedelta(days=1), datetime.min.time()).astimezone().isoformat()
+                row = connection.execute("""
+                    SELECT COALESCE(SUM(duration_seconds), 0), COUNT(*)
+                    FROM sessions WHERE mode = 'focus'
+                    AND julianday(completed_at) >= julianday(?)
+                    AND julianday(completed_at) < julianday(?)
+                """, (start, end)).fetchone()
+                result[day] = (row[0], row[1])
+        return result
+
     def add_session(self, mode: str, duration_seconds: int) -> None:
         """Сохраняет завершённую сессию в истории."""
 
