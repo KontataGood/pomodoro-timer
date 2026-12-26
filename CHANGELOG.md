@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [1.2.0] - Unreleased
+## [1.2.0] - 2026-12-26
 
 ### Added
 - Windows per-user installer based on Inno Setup and a OneDir build, with optional desktop shortcut, Start menu shortcut, and uninstaller.
