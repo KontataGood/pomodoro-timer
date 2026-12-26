@@ -303,6 +303,7 @@ class MainWindow(QMainWindow):
         self.navigation = NavigationController(
             self, self.pages, self.sidebar, self.settings, self.page_indices,
             self._refresh_history_page, self._refresh_statistics_page,
+            ensure_page=self.ensure_page,
         )
         self.sidebar.navigation_requested.connect(self.navigation.switch_page)
         self.sidebar.toggle_requested.connect(self.navigation.save_sidebar_state)
@@ -313,7 +314,7 @@ class MainWindow(QMainWindow):
             self.sidebar.set_expanded(True)
 
         saved_page = self.settings.get("last_page")
-        if saved_page not in self.page_indices:
+        if saved_page not in self.page_indices and saved_page not in self._page_factories:
             saved_page = "timer"
         self.navigation.switch_page(saved_page)
 
@@ -331,6 +332,12 @@ class MainWindow(QMainWindow):
 
         self._retranslate_ui()
         self._setup_tray()
+
+    def ensure_page(self, page_id: str) -> None:
+        if page_id not in self.page_indices:
+            factory = self._page_factories.get(page_id)
+            if factory is not None:
+                factory()
 
     def _create_statistics_page(self) -> None:
         self.statistics_page = StatisticsPage(self.history, self.language)
