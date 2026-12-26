@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QGraphicsOpacityEffect
 
 class NavigationController(QObject):
     def __init__(self, window, pages, sidebar, settings, page_indices,
-                 refresh_history, refresh_statistics):
+                 refresh_history, refresh_statistics, ensure_page=None):
         super().__init__(window)
         self.window = window
         self.pages = pages
@@ -14,12 +14,15 @@ class NavigationController(QObject):
         self.page_indices = page_indices
         self.refresh_history = refresh_history
         self.refresh_statistics = refresh_statistics
+        self.ensure_page = ensure_page
         self._page_transition = None
         self._page_transition_overlay = None
 
     def switch_page(self, page_id: str) -> None:
         """Переключает раздел с коротким crossfade старого снимка."""
 
+        if self.ensure_page is not None:
+            self.ensure_page(page_id)
         if page_id not in self.page_indices:
             return
 
