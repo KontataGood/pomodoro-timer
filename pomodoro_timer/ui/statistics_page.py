@@ -6,7 +6,6 @@ from PySide6.QtCore import Qt, QRectF
 from PySide6.QtGui import QPainter, QPen, QBrush, QColor, QFont, QPalette
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame
 from pomodoro_timer.core.history import SessionHistory
-from pomodoro_timer.core.timer import TimerMode
 
 
 class DailyFocusChart(QWidget):
@@ -264,49 +263,16 @@ class StatisticsPage(QWidget):
         if not hasattr(self, "statistics_chart"):
             return
 
-        # Берём записи из той же SQLite-базы, что используется историей.
-        sessions = self.history.get_sessions(limit=1_000_000)
-        focus_sessions = [
-            session for session in sessions
-            if session["mode"] == TimerMode.FOCUS.value
-        ]
-
-        total_seconds = sum(
-            int(session["duration_seconds"])
-            for session in focus_sessions
-        )
-        focus_count = len(focus_sessions)
-        average_seconds = (
-            total_seconds // focus_count if focus_count else 0
-        )
-
-        # Сравниваем последние семь календарных дней с предыдущими семью.
+        focus_count, total_seconds, _ = self.history.summary()
+        average_seconds = total_seconds // focus_count if focus_count else 0
         today = datetime.now().astimezone().date()
-        current_start = today - timedelta(days=6)
-        previous_start = today - timedelta(days=13)
-        previous_end = current_start
-
-        current_week_sessions = []
-        previous_week_sessions = []
-        for session in focus_sessions:
-            session_day = datetime.fromisoformat(
-                session["completed_at"]
-            ).astimezone().date()
-            if current_start <= session_day <= today:
-                current_week_sessions.append(session)
-            elif previous_start <= session_day < previous_end:
-                previous_week_sessions.append(session)
-
-        current_week_count = len(current_week_sessions)
-        previous_week_count = len(previous_week_sessions)
-        current_week_seconds = sum(
-            int(session["duration_seconds"])
-            for session in current_week_sessions
-        )
-        previous_week_seconds = sum(
-            int(session["duration_seconds"])
-            for session in previous_week_sessions
-        )
+        daily = self.history.focus_by_day(today - timedelta(days=13), today)
+        current = [daily[today - timedelta(days=i)] for i in range(7)]
+        previous = [daily[today - timedelta(days=i)] for i in range(7, 14)]
+        current_week_seconds = sum(seconds for seconds, count in current)
+        previous_week_seconds = sum(seconds for seconds, count in previous)
+        current_week_count = sum(count for seconds, count in current)
+        previous_week_count = sum(count for seconds, count in previous)
 
         def comparison_text(current: int, previous: int) -> str:
             if previous == 0:
@@ -357,21 +323,6 @@ class StatisticsPage(QWidget):
             )
             self.stats_average_detail.setText("All time")
 
-        # Собираем секунды фокусировки по локальным календарным датам.
-        daily_totals: dict[object, int] = {}
-        daily_counts: dict[object, int] = {}
-
-        for session in focus_sessions:
-            completed_at = datetime.fromisoformat(
-                session["completed_at"]
-            ).astimezone()
-            session_day = completed_at.date()
-            daily_totals[session_day] = (
-                    daily_totals.get(session_day, 0)
-                    + int(session["duration_seconds"])
-            )
-            daily_counts[session_day] = daily_counts.get(session_day, 0) + 1
-
         chart_values = []
         weekday_ru = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
         weekday_en = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -385,8 +336,8 @@ class StatisticsPage(QWidget):
             )
             chart_values.append((
                 label,
-                daily_totals.get(day, 0),
-                daily_counts.get(day, 0),
+                daily[day][0],
+                daily[day][1],
             ))
 
         self.statistics_chart.set_data(chart_values)
