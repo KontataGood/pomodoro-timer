@@ -39,6 +39,46 @@ jobs:
         run: |
           python -m PyInstaller --noconfirm --clean --distpath dist --workpath build PomodoroTimer_Windows.spec
 
+      - name: Build OneDir
+        run: python -m PyInstaller --noconfirm --clean PomodoroTimer_Windows_OneDir.spec
+      - name: Locate or install Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" }
+          }
+          if (!(Test-Path $iscc)) { throw "ISCC.exe not found" }
+          "ISCC_PATH=$iscc" >> $env:GITHUB_ENV
+      - name: Compile installer
+        shell: pwsh
+        run: |
+          $version = python -c "from pomodoro_timer.version import APP_VERSION; print(APP_VERSION)"
+          & $env:ISCC_PATH "/DAppVersion=$version" installer/PomodoroTimer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed" }
+      - name: Install and smoke test
+        shell: pwsh
+        run: |
+          $target = Join-Path $env:RUNNER_TEMP "PomodoroTimer-Installed"
+          $setup = (Resolve-Path dist/installer/PomodoroTimer-Setup.exe).Path
+          $proc = Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',"/DIR=`"$target`"") -PassThru -Wait
+          if ($proc.ExitCode -ne 0) { throw "Setup failed: $($proc.ExitCode)" }
+          $exe = Join-Path $target "PomodoroTimer.exe"
+          if (!(Test-Path $exe)) { throw "Installed executable missing" }
+          python -m tools.benchmark_startup --exe "$exe" --offscreen --repeats 1
+          if ($LASTEXITCODE -ne 0) { throw "Installed executable smoke test failed" }
+          $uninstaller = Join-Path $target "unins000.exe"
+          $proc = Start-Process $uninstaller -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -PassThru -Wait
+          if ($proc.ExitCode -ne 0 -or (Test-Path $exe)) { throw "Uninstall failed" }
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: PomodoroTimer-Windows-Setup
+          path: dist/installer/PomodoroTimer-Setup.exe
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
@@ -99,21 +139,26 @@ jobs:
           name: PomodoroTimer-Windows
           path: release/windows
 
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: PomodoroTimer-Windows-Setup
+          path: release/installer
+
       - name: Download macOS artifact
         uses: actions/download-artifact@v4
         with:
           name: PomodoroTimer-macOS
           path: release/macos
 
-      - name: Package Windows app
-        run: |
-          cd release/windows
-          zip -j ../../PomodoroTimer-Windows.zip PomodoroTimer.exe
+      - name: Name Windows portable executable
+        run: mv release/windows/PomodoroTimer.exe release/windows/PomodoroTimer-Portable.exe
 
       - name: Create GitHub Release and attach builds
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
-            PomodoroTimer-Windows.zip
+            release/windows/PomodoroTimer-Portable.exe
+            release/installer/PomodoroTimer-Setup.exe
             release/macos/PomodoroTimer-macOS.zip
