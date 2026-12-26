@@ -291,13 +291,11 @@ class MainWindow(QMainWindow):
         self.footer_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         content_layout.addWidget(self.footer_label)
 
-        # Добавляем временные страницы для будущих разделов приложения.
-        # Их содержимое заменим полноценными экранами на следующих этапах.
-        self._create_statistics_page()
-        # Создаём полноценную страницу истории в центральной области.
-        self._create_history_page()
-        # Создаём полноценную страницу настроек вместо временной заглушки.
-        self._create_settings_page()
+        self._page_factories = {
+            "statistics": self._create_statistics_page,
+            "history": self._create_history_page,
+            "settings": self._create_settings_page,
+        }
 
         # Подключаем боковую панель к переключению страниц.
         self.navigation = NavigationController(
