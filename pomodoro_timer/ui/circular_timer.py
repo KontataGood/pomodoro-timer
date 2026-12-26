@@ -3,6 +3,7 @@ from __future__ import annotations
 # Импорты Qt для рисования, свойств и плавной анимации.
 from PySide6.QtCore import (
     Qt,
+    QAbstractAnimation,
     QRectF,
     QSize,
     Property,
@@ -66,6 +67,10 @@ class CircularTimer(QWidget):
         )
 
 
+        self.color_animation = QPropertyAnimation(self, b"ringColor", self)
+        self.color_animation.setDuration(300)
+        self.color_animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+
         # Цветовая палитра кругового таймера для каждой темы.
         self.theme_colors = {
             "dark": {
@@ -112,30 +117,20 @@ class CircularTimer(QWidget):
     def animate_color(self, target_color: QColor) -> None:
         """Плавно изменяет цвет кольца до заданного оттенка."""
 
-        # Останавливаем предыдущий переход, если он ещё выполняется.
-        if hasattr(self, "color_animation"):
+        if not self.isVisible():
             self.color_animation.stop()
-
-        # Создаём анимацию изменения цвета через промежуточные оттенки.
-        self.color_animation = QPropertyAnimation(
-            self,
-            b"ringColor",
-            self,
-        )
-
-        # Настраиваем длительность и плавность перехода.
-        self.color_animation.setDuration(300)
-        self.color_animation.setEasingCurve(
-            QEasingCurve.Type.InOutCubic
-        )
-
-        # Задаём начальный и конечный цвета.
+            self.ringColor = target_color
+            return
+        if (self.color_animation.state() == QAbstractAnimation.State.Running
+                and self.color_animation.endValue() == target_color):
+            return
+        if self.current_color == target_color:
+            self.color_animation.stop()
+            return
+        self.color_animation.stop()
         self.color_animation.setStartValue(self.current_color)
         self.color_animation.setEndValue(target_color)
-
-        # Запускаем анимацию.
         self.color_animation.start()
-
 
     # Свойство позволяет Qt плавно изменять цвет кольца.
     @Property(QColor)
@@ -158,6 +153,7 @@ class CircularTimer(QWidget):
         """Обновляет время и плавно анимирует изменение прогресса."""
 
         # Запоминаем предыдущий режим и длительность фазы.
+        previous_remaining = self.remaining_seconds
         previous_mode = self.mode
         previous_total = self.total_seconds
 
@@ -179,8 +175,7 @@ class CircularTimer(QWidget):
             target_color = QColor(colors["focus"])
 
         # Запускаем плавную смену цвета, если оттенок изменился.
-        if target_color != self.current_color:
-            self.animate_color(target_color)
+        self.animate_color(target_color)
 
         # Вычисляем новое значение прогресса.
         target_progress = (
@@ -189,11 +184,21 @@ class CircularTimer(QWidget):
 
         # При смене режима или длительности сразу устанавливаем прогресс.
         if (
-            previous_mode != self.mode
+            not self.isVisible()
+            or previous_mode != self.mode
             or previous_total != self.total_seconds
         ):
             self.progress_animation.stop()
             self.progress = target_progress
+            return
+
+        if previous_remaining != self.remaining_seconds:
+            self.update()
+        if (self.progress_animation.state() == QAbstractAnimation.State.Running
+                and self.progress_animation.endValue() == target_progress):
+            return
+        if self.progress == target_progress:
+            self.progress_animation.stop()
             return
 
         # Останавливаем предыдущую анимацию перед запуском новой.
@@ -205,6 +210,12 @@ class CircularTimer(QWidget):
         self.progress_animation.start()
 
 
+    def hideEvent(self, event) -> None:
+        self.progress_animation.stop()
+        self.color_animation.stop()
+        self.set_time(self.remaining_seconds, self.total_seconds, self.mode)
+        super().hideEvent(event)
+
     def set_theme(self, theme: str) -> None:
         """Меняет цветовую палитру кругового таймера."""
 
@@ -213,6 +224,7 @@ class CircularTimer(QWidget):
             theme = "dark"
 
         self.theme = theme
+        self.set_time(self.remaining_seconds, self.total_seconds, self.mode)
         self.update()
 
     def sizeHint(self) -> QSize:
@@ -261,9 +273,6 @@ class CircularTimer(QWidget):
 
         # Используем анимируемое значение вместо секундного шага.
         progress = self.progress
-
-        # Вычисляем угол дуги с учётом текущего прогресса.
-        progress_angle = -int(360 * progress * 16)
 
         # Вычисляем угол дуги с учётом текущего прогресса.
         progress_angle = -int(360 * progress * 16)
