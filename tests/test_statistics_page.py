@@ -1,17 +1,11 @@
-from datetime import datetime
-from unittest.mock import Mock
-
+from pomodoro_timer.core.history import SessionHistory
 from pomodoro_timer.ui.statistics_page import StatisticsPage
 
 
-def test_statistics_page(qapp):
-    history = Mock()
-    history.get_sessions.return_value = [
-        {"mode": "focus", "duration_seconds": 1500,
-         "completed_at": datetime.now().astimezone().isoformat()},
-        {"mode": "short_break", "duration_seconds": 300,
-         "completed_at": datetime.now().astimezone().isoformat()},
-    ]
+def test_statistics_page(qapp, tmp_path):
+    history = SessionHistory(tmp_path / "history.db")
+    history.add_session("focus", 1500)
+    history.add_session("short_break", 300)
     page = StatisticsPage(history, "en")
     assert page.stats_focus_value.text() == "1"
     assert page.stats_time_value.text() == "25 min"
@@ -22,7 +16,7 @@ def test_statistics_page(qapp):
     page.refresh()
     assert page.statistics_heading.text() == "Статистика"
     assert page.stats_time_value.text() == "25 мин"
-    history.get_sessions.return_value = []
+    history.clear_history()
     page.refresh()
     assert page.stats_focus_value.text() == "0"
     page.close()
