@@ -1,3 +1,39 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+## [1.2.0] - 2026-12-26
+
+### Added
+- Windows per-user installer based on Inno Setup and a OneDir build, with optional desktop shortcut, Start menu shortcut, and uninstaller.
+- Dedicated develop CI and installer preview workflow with installation, startup, and uninstall smoke tests.
+- Reproducible benchmarks for CPU, memory, startup, SQLite queries and legacy schema migration.
+- Regression and integration tests for shared services, lazy pages, timer controls and settings.
+
+### Changed
+- Extracted AudioService, SettingsService, TimerController and NotificationService from the main window.
+- Separated history, statistics and settings pages, theme styles, page navigation and system tray controllers.
+- Unified timer commands across the main window, mini timer and tray.
+- Load secondary pages and multimedia resources only when needed.
+- Cache timer rendering resources and tray icons; avoid redundant updates and hidden-widget animations.
+- Use indexed SQLite queries, bounded history results and transactional summary counters instead of loading the entire history for statistics.
+- Automatically migrate existing SQLite history without replacing existing session records.
+- Prepare Windows releases with installer and portable executable, alongside the macOS ZIP.
+
+### Fixed
+- Close SQLite connections deterministically, including on Windows.
+- Apply changed timer durations to inactive modes as well as the current mode.
+- Persist history retention preferences and restore mini timer edge-snapping preferences.
+- Close the mini timer when closing the idle main window, and stop the timer when quitting through the tray.
+- Correct the Russian running-state text in the tray.
+
+### Performance
+- On the development Windows PC, median CPU usage of the main timer decreased from 31.256% to 3.434% of one logical core.
+- The OneDir build reached a median startup readiness time of 0.941 s over five runs.
+- The 100-cycle memory benchmark showed 0.113 MiB RSS growth after warm-up.
+- SQLite migration passed integrity and summary checks with up to one million synthetic records.
+- Measurements are indicative, hardware-dependent development results; see README for conditions and trade-offs.
+
 ## [1.1.1] - 2026-12-24
 
 ### Added
@@ -6,10 +42,6 @@
 
 ### Fixed
 - Removed the redundant Windows-only workflow so automated Windows builds consistently use the resource-aware PyInstaller spec.
-
-# Changelog
-
-All notable changes to this project are documented in this file.
 
 ## [1.1.0] - 2026-12-18
 

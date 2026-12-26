@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 # Событие закрытия окна и инструменты для рисования круглого прогресса.
-from PySide6.QtGui import QCloseEvent, QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QCloseEvent, QColor, QFont, QPainter, QPen, QPixmap
+from math import ceil
 from PySide6.QtCore import (
     Property,
+    QAbstractAnimation,
     QEasingCurve,
     QPoint,
     QPropertyAnimation,
@@ -23,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from pomodoro_timer.core.timer import PomodoroTimer, TimerMode
+from pomodoro_timer.services.timer_controller import TimerController
 from pomodoro_timer.ui.translations import translate
 
 
@@ -39,6 +42,10 @@ class MiniTimerDial(QWidget):
         self.text_color = QColor("#F4F5FF")
         self._progress = 0.0
         self._ring_color = QColor(self.accent)
+        self._static_cache_key = None
+        self._static_layer = None
+        self._pen_cache_key = None
+        self._progress_pen = None
 
         # Анимации смягчают движение дуги и смену цвета между режимами.
         self.progress_animation = QPropertyAnimation(self, b"progress", self)
@@ -62,8 +69,10 @@ class MiniTimerDial(QWidget):
         return self._progress
 
     def _set_progress(self, value: float) -> None:
+        old_angle = int(5760 * self._progress)
         self._progress = max(0.0, min(1.0, float(value)))
-        self.update()
+        if self.isVisible() and old_angle != int(5760 * self._progress):
+            self.update()
 
     progress = Property(float, _get_progress, _set_progress)
 
@@ -71,8 +80,10 @@ class MiniTimerDial(QWidget):
         return QColor(self._ring_color)
 
     def _set_ring_color(self, value: QColor) -> None:
-        self._ring_color = QColor(value)
-        self.update()
+        if self._ring_color != value:
+            self._ring_color = QColor(value)
+            if self.isVisible():
+                self.update()
 
     ringColor = Property(QColor, _get_ring_color, _set_ring_color)
 
@@ -106,16 +117,23 @@ class MiniTimerDial(QWidget):
         target_color = QColor(color)
         self.accent = QColor(target_color)
 
-        if animated and self._ring_color != target_color:
+        if (animated and self.isVisible()
+                and self.color_animation.state() == QAbstractAnimation.State.Running
+                and self.color_animation.endValue() == target_color):
+            return
+        if animated and self.isVisible() and self._ring_color != target_color:
             self.color_animation.stop()
             self.color_animation.setStartValue(self._ring_color)
             self.color_animation.setEndValue(target_color)
             self.color_animation.start()
         else:
-            self._set_ring_color(target_color)
+            self.color_animation.stop()
+            if self._ring_color != target_color:
+                self._set_ring_color(target_color)
 
     def refresh(self, seconds: int | None = None) -> None:
         """Обновляет время и плавно перемещает дугу прогресса."""
+        previous_seconds = self.remaining_seconds
         if seconds is not None:
             self.remaining_seconds = max(0, seconds)
 
@@ -123,56 +141,91 @@ class MiniTimerDial(QWidget):
         elapsed = max(0, min(total, total - self.remaining_seconds))
         target_progress = elapsed / total
 
-        self.progress_animation.stop()
-        self.progress_animation.setStartValue(self._progress)
-        self.progress_animation.setEndValue(target_progress)
-        self.progress_animation.start()
         self._update_mode_color(animated=True)
-        self.update()
+        if previous_seconds != self.remaining_seconds and self.isVisible():
+            self.update()
+        if not self.isVisible():
+            self.progress_animation.stop()
+            self._set_progress(target_progress)
+            return
+        if (self.progress_animation.state() == QAbstractAnimation.State.Running
+                and self.progress_animation.endValue() == target_progress):
+            return
+        self.progress_animation.stop()
+        if self._progress != target_progress:
+            self.progress_animation.setStartValue(self._progress)
+            self.progress_animation.setEndValue(target_progress)
+            self.progress_animation.start()
 
-    def paintEvent(self, event) -> None:
-        """Рисует тонкое кольцо прогресса и время в центре."""
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    def hideEvent(self, event) -> None:
+        self.progress_animation.stop()
+        self.color_animation.stop()
+        self.refresh(self.remaining_seconds)
+        super().hideEvent(event)
 
+    def _render_geometry(self):
         side = min(self.width(), self.height())
-        rect = QRectF(
+        return QRectF(
             (self.width() - side) / 2 + 7,
             (self.height() - side) / 2 + 7,
             side - 14,
             side - 14,
         )
 
-        # Сначала рисуем фоновую дорожку кольца.
+    def _static_background(self, rect):
+        dpr = self.devicePixelRatioF()
+        key = (self.width(), self.height(), dpr, self.track.rgba(),
+               self.text_color.rgba(), self.remaining_seconds)
+        if key == self._static_cache_key:
+            return self._static_layer
+        layer = QPixmap(ceil(self.width() * dpr), ceil(self.height() * dpr))
+        layer.setDevicePixelRatio(dpr)
+        layer.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(layer)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         track_pen = QPen(self.track, 5)
         track_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(track_pen)
         painter.drawArc(rect, 90 * 16, -360 * 16)
-
-        # Затем поверх неё — дугу, соответствующую прошедшей части фазы.
-        progress_pen = QPen(self._ring_color, 5)
-        progress_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        painter.setPen(progress_pen)
-        painter.drawArc(rect, 90 * 16, int(-360 * self._progress * 16))
-
-        # Время размещается строго по центру кольца.
         minutes, seconds = divmod(self.remaining_seconds, 60)
         painter.setPen(self.text_color)
         painter.setFont(QFont("Segoe UI", 19, QFont.Weight.Bold))
-        painter.drawText(
-            self.rect(),
-            Qt.AlignmentFlag.AlignCenter,
-            f"{minutes:02d}:{seconds:02d}",
-        )
+        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter,
+                         f"{minutes:02d}:{seconds:02d}")
+        painter.end()
+        self._static_layer = layer
+        self._static_cache_key = key
+        return layer
+
+    def _get_progress_pen(self):
+        key = self._ring_color.rgba()
+        if key != self._pen_cache_key:
+            pen = QPen(self._ring_color, 5)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            self._progress_pen = pen
+            self._pen_cache_key = key
+        return self._progress_pen
+
+    def paintEvent(self, event) -> None:
+        """Reuse the static track and text; draw the animated arc."""
+        rect = self._render_geometry()
+        layer = self._static_background(rect)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.drawPixmap(0, 0, layer)
+        painter.setPen(self._get_progress_pen())
+        painter.drawArc(rect, 90 * 16, -int(5760 * self._progress))
         painter.end()
 
 
 class MiniTimer(QWidget):
     """Компактное плавающее окно для управления основным Pomodoro-таймером."""
 
-    def __init__(self, timer: PomodoroTimer, parent=None) -> None:
+    def __init__(self, timer: PomodoroTimer, parent=None, *,
+                 controller: TimerController | None = None) -> None:
         super().__init__(parent)
         self.timer = timer
+        self.controller = controller if controller is not None else TimerController(timer)
         self.snap_to_edges = True
         self._drag_position: QPoint | None = None
 
@@ -257,7 +310,7 @@ class MiniTimer(QWidget):
             button.setFixedHeight(30)
             button.clicked.connect(
                 lambda checked=False, selected_mode=mode:
-                    self.timer.set_mode(selected_mode)
+                    self.controller.set_mode(selected_mode)
             )
             self.mode_buttons[mode] = button
             self.mode_button_group.addButton(button)
@@ -492,14 +545,11 @@ class MiniTimer(QWidget):
 
     def _toggle_timer(self) -> None:
         """Ставит основной таймер на паузу или запускает его."""
-        if self.timer.is_running:
-            self.timer.pause()
-        else:
-            self.timer.start()
+        self.controller.toggle()
 
     def _reset_timer(self) -> None:
         """Сбрасывает текущую фазу основного таймера."""
-        self.timer.reset()
+        self.controller.reset()
 
     def _show_main_window(self) -> None:
         """Скрывает мини-окно и выводит главное окно на передний план."""

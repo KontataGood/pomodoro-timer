@@ -3,6 +3,7 @@ from __future__ import annotations
 # Импорты Qt для рисования, свойств и плавной анимации.
 from PySide6.QtCore import (
     Qt,
+    QAbstractAnimation,
     QRectF,
     QSize,
     Property,
@@ -15,7 +16,7 @@ from PySide6.QtGui import (
     QPen,
     QColor,
     QFont,
-    QBrush,
+    QPixmap,
 )
 from PySide6.QtWidgets import QWidget, QSizePolicy
 
@@ -32,8 +33,11 @@ class CircularTimer(QWidget):
     @progress.setter
     def progress(self, value: float) -> None:
         """Обновляет прогресс и запускает перерисовку индикатора."""
-        self._progress = max(0.0, min(1.0, value))
-        self.update()
+        value = max(0.0, min(1.0, value))
+        old_angle = int(5760 * self._progress)
+        self._progress = value
+        if self.isVisible() and old_angle != int(5760 * value):
+            self.update()
 
     """Круговой индикатор времени для Pomodoro Timer."""
 
@@ -49,6 +53,10 @@ class CircularTimer(QWidget):
 
         # Текущий цвет кольца и целевой цвет для анимации.
         self.current_color = QColor("#F05252")
+        self._static_cache_key = None
+        self._static_layer = None
+        self._pen_cache_key = None
+        self._arc_pens = ()
 
         # Создаём плавную анимацию изменения прогресса кольца.
         self.progress_animation = QPropertyAnimation(
@@ -65,6 +73,10 @@ class CircularTimer(QWidget):
             QEasingCurve.Type.Linear
         )
 
+
+        self.color_animation = QPropertyAnimation(self, b"ringColor", self)
+        self.color_animation.setDuration(300)
+        self.color_animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
 
         # Цветовая палитра кругового таймера для каждой темы.
         self.theme_colors = {
@@ -112,30 +124,20 @@ class CircularTimer(QWidget):
     def animate_color(self, target_color: QColor) -> None:
         """Плавно изменяет цвет кольца до заданного оттенка."""
 
-        # Останавливаем предыдущий переход, если он ещё выполняется.
-        if hasattr(self, "color_animation"):
+        if not self.isVisible():
             self.color_animation.stop()
-
-        # Создаём анимацию изменения цвета через промежуточные оттенки.
-        self.color_animation = QPropertyAnimation(
-            self,
-            b"ringColor",
-            self,
-        )
-
-        # Настраиваем длительность и плавность перехода.
-        self.color_animation.setDuration(300)
-        self.color_animation.setEasingCurve(
-            QEasingCurve.Type.InOutCubic
-        )
-
-        # Задаём начальный и конечный цвета.
+            self.ringColor = target_color
+            return
+        if (self.color_animation.state() == QAbstractAnimation.State.Running
+                and self.color_animation.endValue() == target_color):
+            return
+        if self.current_color == target_color:
+            self.color_animation.stop()
+            return
+        self.color_animation.stop()
         self.color_animation.setStartValue(self.current_color)
         self.color_animation.setEndValue(target_color)
-
-        # Запускаем анимацию.
         self.color_animation.start()
-
 
     # Свойство позволяет Qt плавно изменять цвет кольца.
     @Property(QColor)
@@ -146,8 +148,10 @@ class CircularTimer(QWidget):
     @ringColor.setter
     def ringColor(self, color: QColor) -> None:
         """Устанавливает новый цвет и перерисовывает кольцо."""
-        self.current_color = color
-        self.update()
+        if self.current_color != color:
+            self.current_color = color
+            if self.isVisible():
+                self.update()
 
     def set_time(
         self,
@@ -158,6 +162,7 @@ class CircularTimer(QWidget):
         """Обновляет время и плавно анимирует изменение прогресса."""
 
         # Запоминаем предыдущий режим и длительность фазы.
+        previous_remaining = self.remaining_seconds
         previous_mode = self.mode
         previous_total = self.total_seconds
 
@@ -179,8 +184,7 @@ class CircularTimer(QWidget):
             target_color = QColor(colors["focus"])
 
         # Запускаем плавную смену цвета, если оттенок изменился.
-        if target_color != self.current_color:
-            self.animate_color(target_color)
+        self.animate_color(target_color)
 
         # Вычисляем новое значение прогресса.
         target_progress = (
@@ -189,11 +193,23 @@ class CircularTimer(QWidget):
 
         # При смене режима или длительности сразу устанавливаем прогресс.
         if (
-            previous_mode != self.mode
+            not self.isVisible()
+            or previous_mode != self.mode
             or previous_total != self.total_seconds
         ):
             self.progress_animation.stop()
             self.progress = target_progress
+            if self.isVisible():
+                self.update()
+            return
+
+        if previous_remaining != self.remaining_seconds:
+            self.update()
+        if (self.progress_animation.state() == QAbstractAnimation.State.Running
+                and self.progress_animation.endValue() == target_progress):
+            return
+        if self.progress == target_progress:
+            self.progress_animation.stop()
             return
 
         # Останавливаем предыдущую анимацию перед запуском новой.
@@ -205,6 +221,12 @@ class CircularTimer(QWidget):
         self.progress_animation.start()
 
 
+    def hideEvent(self, event) -> None:
+        self.progress_animation.stop()
+        self.color_animation.stop()
+        self.set_time(self.remaining_seconds, self.total_seconds, self.mode)
+        super().hideEvent(event)
+
     def set_theme(self, theme: str) -> None:
         """Меняет цветовую палитру кругового таймера."""
 
@@ -213,123 +235,85 @@ class CircularTimer(QWidget):
             theme = "dark"
 
         self.theme = theme
+        self.set_time(self.remaining_seconds, self.total_seconds, self.mode)
         self.update()
 
     def sizeHint(self) -> QSize:
         """Возвращает рекомендуемый размер виджета."""
         return QSize(360, 360)
 
-    def paintEvent(self, event) -> None:
-        """Рисует круг, индикатор прогресса и оставшееся время."""
-
-        # Создаём объект для рисования на поверхности виджета.
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-        # Получаем доступную область виджета.
+    def _render_geometry(self):
         side = min(self.width(), self.height())
-
-        # Делаем обводку немного тоньше для более изящного вида.
         pen_width = max(6.0, side * 0.027)
-        margin = pen_width / 2 + 5
-
-        # Вычисляем квадратную область, в которой будет нарисован круг.
-        diameter = side - margin * 2
+        diameter = side - (pen_width / 2 + 5) * 2
         circle = QRectF(
             (self.width() - diameter) / 2,
             (self.height() - diameter) / 2,
             diameter,
             diameter,
         )
+        return side, pen_width, circle
 
-        # Получаем цвета выбранной темы.
+    def _static_background(self, side, pen_width, circle):
+        """Cache the track and text until size, DPI, theme or time changes."""
+        dpr = self.devicePixelRatioF()
+        key = (self.width(), self.height(), dpr, self.theme, self.remaining_seconds)
+        if key == self._static_cache_key:
+            return self._static_layer
+        from math import ceil
+        layer = QPixmap(ceil(self.width() * dpr), ceil(self.height() * dpr))
+        layer.setDevicePixelRatio(dpr)
+        layer.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(layer)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         colors = self.theme_colors[self.theme]
-
-        # Используем текущий цвет с учётом выполняющейся анимации.
-        progress_color = self.current_color
-
-        # Рисуем фоновую окружность.
-        track_pen = QPen(
-            QColor(colors["track"]),
-            pen_width,
-        )
+        track_pen = QPen(QColor(colors["track"]), pen_width)
         track_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-
         painter.setPen(track_pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawArc(circle, 90 * 16, -360 * 16)
-
-        # Используем анимируемое значение вместо секундного шага.
-        progress = self.progress
-
-        # Вычисляем угол дуги с учётом текущего прогресса.
-        progress_angle = -int(360 * progress * 16)
-
-        # Вычисляем угол дуги с учётом текущего прогресса.
-        progress_angle = -int(360 * progress * 16)
-
-        # Создаём несколько очень прозрачных слоёв свечения.
-        # Широкие слои почти незаметны и создают мягкий ореол.
-        glow_layers = [
-            (pen_width * 4.0, 5),
-            (pen_width * 3.0, 8),
-            (pen_width * 2.0, 13),
-            (pen_width * 1.4, 18),
-        ]
-
-        for glow_width, alpha in glow_layers:
-            # Используем копию цвета, чтобы не менять основной оттенок.
-            glow_color = QColor(progress_color)
-            glow_color.setAlpha(alpha)
-
-            # Рисуем очередной полупрозрачный слой.
-            glow_pen = QPen(glow_color, glow_width)
-            glow_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-
-            painter.setPen(glow_pen)
-            painter.drawArc(
-                circle,
-                90 * 16,
-                progress_angle,
-            )
-
-        # Поверх свечения рисуем чёткую основную дугу.
-        progress_pen = QPen(progress_color, pen_width)
-        progress_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-
-        painter.setPen(progress_pen)
-        painter.drawArc(
-            circle,
-            90 * 16,
-            progress_angle,
-        )
-
-        # Преобразуем секунды в формат MM:SS.
-        minutes, seconds = divmod(
-            self.remaining_seconds,
-            60,
-        )
-        time_text = f"{minutes:02d}:{seconds:02d}"
-
-        # Настраиваем современную типографику центрального таймера.
-        time_font = QFont("Inter")
-        time_font.setBold(True)
-        time_font.setWeight(QFont.Weight.DemiBold)
-        time_font.setPixelSize(max(36, int(side * 0.16)))
-        time_font.setLetterSpacing(
-            QFont.SpacingType.AbsoluteSpacing,
-            1.5,
-        )
-
-        painter.setFont(time_font)
+        minutes, seconds = divmod(self.remaining_seconds, 60)
+        font = QFont("Inter")
+        font.setBold(True)
+        font.setWeight(QFont.Weight.DemiBold)
+        font.setPixelSize(max(36, int(side * 0.16)))
+        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.5)
+        painter.setFont(font)
         painter.setPen(QColor(colors["text"]))
+        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter,
+                         f"{minutes:02d}:{seconds:02d}")
+        painter.end()
+        self._static_layer = layer
+        self._static_cache_key = key
+        return layer
 
-        # Выводим время точно в центре круга.
-        painter.drawText(
-            self.rect(),
-            Qt.AlignmentFlag.AlignCenter,
-            time_text,
-        )
+    def _progress_pens(self, pen_width):
+        key = (pen_width, self.current_color.rgba())
+        if key != self._pen_cache_key:
+            pens = []
+            for multiplier, alpha in ((4.0, 5), (3.0, 8), (2.0, 13), (1.4, 18)):
+                color = QColor(self.current_color)
+                color.setAlpha(alpha)
+                pen = QPen(color, pen_width * multiplier)
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                pens.append(pen)
+            pen = QPen(self.current_color, pen_width)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pens.append(pen)
+            self._arc_pens = tuple(pens)
+            self._pen_cache_key = key
+        return self._arc_pens
 
-        # Завершаем рисование.
+    def paintEvent(self, event) -> None:
+        """Reuse static artwork and paint only the changing progress arc."""
+        side, pen_width, circle = self._render_geometry()
+        layer = self._static_background(side, pen_width, circle)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.drawPixmap(0, 0, layer)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        progress_angle = -int(5760 * self.progress)
+        for pen in self._progress_pens(pen_width):
+            painter.setPen(pen)
+            painter.drawArc(circle, 90 * 16, progress_angle)
         painter.end()
