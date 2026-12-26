@@ -94,6 +94,7 @@ class MainWindow(QMainWindow):
         self.timer = PomodoroTimer(self, **self.timer_settings)
         self.timer_controller = TimerController(self.timer)
         self.mini_timer = MiniTimer(self.timer, self, controller=self.timer_controller)
+        self.mini_timer.snap_to_edges = self.settings.get("snap_to_edges")
 
         self.setWindowTitle("Pomodoro Timer")
 
@@ -517,10 +518,12 @@ class MainWindow(QMainWindow):
             return
 
         self.tray_icon.hide()
+        self.mini_timer.close()
         event.accept()
 
     def _quit_application(self) -> None:
         """Полностью завершает приложение из меню системного трея."""
+        self.timer.pause()
         self.tray_icon.hide()
         self.mini_timer.close()
         self.close()
