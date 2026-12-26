@@ -3,46 +3,15 @@ from __future__ import annotations
 # Импорты стандартной библиотеки и компонентов PySide6.
 
 from pathlib import Path
-from datetime import datetime, timedelta
 import sys
 import subprocess
 
-from PySide6.QtCore import (
-    Qt,
-    QTimer,
-    QPropertyAnimation,
-    QEasingCurve,
-    QRectF,  # Геометрия прямоугольников для столбцов графика
-)
-from PySide6.QtGui import (
-    QAction, QCloseEvent, QIcon, QPainter, QPen, QBrush, QColor, QFont,
-    QPalette, QPixmap,
-)
-
+from PySide6.QtCore import Qt, QPropertyAnimation
+from PySide6.QtGui import QCloseEvent, QIcon
 from PySide6.QtWidgets import (
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QMainWindow,
-    QPushButton,
-    QVBoxLayout,
-    QWidget,
-    QDialog,
-    QSystemTrayIcon,
-    QMenu,
-    QApplication,
-    QStackedWidget,
-    QHeaderView,
-    QTableWidget,
-    QTableWidgetItem,
-    QMessageBox,
-    QComboBox,
-    QCheckBox,
-    QFormLayout,
-    QScrollArea,
-    QSpinBox,  # Поля ввода числовых настроек
-    QProgressBar,  # Индикатор текущего Pomodoro-цикла
-    QGraphicsOpacityEffect,  # Плавное появление подписей
+    QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton, QVBoxLayout,
+    QWidget, QDialog, QApplication, QStackedWidget, QMessageBox,
+    QProgressBar, QGraphicsOpacityEffect,
 )
 
 # Импорты логики таймера, истории и окон интерфейса проекта.
@@ -153,10 +122,6 @@ class MainWindow(QMainWindow):
         # Создаём контейнер страниц: в нём будет отображаться только один раздел.
         self.pages = QStackedWidget()
         root_layout.addWidget(self.pages, 1)
-
-        # Безопасный переход: двигается снимок старой страницы,
-        # а не реальные виджеты и их QPainter.
-
 
         # Создаём главную страницу таймера.
         content = QWidget()
