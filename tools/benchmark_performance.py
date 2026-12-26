@@ -1,6 +1,7 @@
 """Run from repository root: python -m tools.benchmark_performance."""
 import os
 import argparse
+import gc
 import sqlite3
 from contextlib import closing
 import tempfile
@@ -67,8 +68,57 @@ def measure_cpu_scenarios(window, seconds, repeats):
     window.hide()
 
 
+def measure_memory(window, process, cycles):
+    """Observe resident memory after warmup and repeated UI operations."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from pomodoro_timer.core.timer import TimerMode
+
+    def snapshot(label):
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        gc.collect()
+        info = process.memory_info()
+        print(f"{label}: RSS={info.rss / 1048576:.3f} MiB", flush=True)
+        return info.rss
+
+    def exercise():
+        for page in ("history", "statistics", "settings", "timer"):
+            window.navigation.switch_page(page)
+            wait_ms(180)
+        for mode in TimerMode:
+            window.timer.set_mode(mode)
+            window.timer.reset()
+        window.mini_timer.show()
+        wait_ms(50)
+        window.mini_timer.hide()
+        wait_ms(50)
+
+    window.timer.pause()
+    window.show()
+    wait_ms(1000)
+    snapshot("Memory / visible initial")
+    for _ in range(3):
+        exercise()
+    wait_ms(500)
+    baseline = snapshot("Memory / warmed baseline")
+    samples = [baseline]
+    for cycle in range(1, cycles + 1):
+        exercise()
+        if cycle % 5 == 0 or cycle == cycles:
+            wait_ms(250)
+            samples.append(snapshot(f"Memory / cycle {cycle}"))
+    window.mini_timer.hide()
+    window.hide()
+    wait_ms(1000)
+    final = snapshot("Memory / hidden after cycles")
+    print(f"Memory / observed peak delta: {(max(samples)-baseline)/1048576:+.3f} MiB")
+    print(f"Memory / final delta: {(final-baseline)/1048576:+.3f} MiB")
+    print("RSS includes native Qt allocations and allocator caches; growth alone does not prove a leak.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--memory", action="store_true", help="Measure RSS during repeated UI operations")
+    parser.add_argument("--cycles", type=int, default=30, help="Number of memory stress cycles")
     parser.add_argument("--cpu", action="store_true", help="Also measure background CPU usage")
     parser.add_argument("--seconds", type=float, default=10, help="Seconds per CPU sample")
     parser.add_argument("--repeats", type=int, default=3, help="CPU samples per scenario")
@@ -76,6 +126,15 @@ def main():
     args = parser.parse_args()
     if args.seconds < 1 or args.repeats < 1 or args.seconds * args.repeats > 600:
         parser.error("Use positive repeats and seconds >= 1, with <= 600 seconds per scenario")
+    if not 1 <= args.cycles <= 300:
+        parser.error("Use 1 to 300 memory cycles")
+    process = None
+    if args.memory:
+        try:
+            import psutil
+        except ImportError:
+            parser.error("Memory measurements require psutil: python -m pip install psutil")
+        process = psutil.Process()
     if args.native:
         os.environ.pop("QT_QPA_PLATFORM", None)
     app = QApplication.instance() or QApplication([])
@@ -105,6 +164,8 @@ def main():
                 measure("Tray status (100 calls)", lambda: [window.tray._update_tray_status() for _ in range(100)])
                 if args.cpu:
                     measure_cpu_scenarios(window, args.seconds, args.repeats)
+                if args.memory:
+                    measure_memory(window, process, args.cycles)
             finally:
                 window.timer.pause()
                 window.tray_icon.hide()
