@@ -49,6 +49,7 @@ from PySide6.QtWidgets import (
 from pomodoro_timer.services.audio_service import AudioService
 from pomodoro_timer.services.settings_service import SettingsService
 from pomodoro_timer.services.timer_controller import TimerController
+from pomodoro_timer.services.notification_service import NotificationService
 from pomodoro_timer.core.history import SessionHistory
 from pomodoro_timer.core.timer import PomodoroTimer, TimerMode
 from pomodoro_timer.ui.history_dialog import HistoryDialog
@@ -1652,6 +1653,7 @@ class MainWindow(QMainWindow):
         self.tray_icon.show()
 
         self.notifications_available = QSystemTrayIcon.supportsMessages()
+        self.notification_service = NotificationService(self.tray_icon)
         self._retranslate_tray_menu()
         self._update_tray_status()
         self._update_tray_icon()
@@ -2100,16 +2102,9 @@ class MainWindow(QMainWindow):
             self._play_completion_sound()
 
         # Показываем системное уведомление, если настройка включена.
-        if (
-                self.notifications_enabled
-                and self.tray_icon.supportsMessages()
-        ):
-            self.tray_icon.showMessage(
-                translate(self.language, "notification_title"),
-                translate(self.language, key),
-                QSystemTrayIcon.MessageIcon.Information,
-                5000,
-            )
+        self.notification_service.phase_completed(
+            mode, self.language, self.notifications_enabled
+        )
 
     def _stylesheet(self) -> str:
         """Формирует CSS-стили для выбранной темы оформления."""
