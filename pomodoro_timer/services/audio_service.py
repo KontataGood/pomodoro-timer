@@ -1,8 +1,17 @@
 """Воспроизведение звуков с ленивой загрузкой ресурсов."""
+from __future__ import annotations
+
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QUrl
-from PySide6.QtMultimedia import QSoundEffect
+if TYPE_CHECKING:
+    from PySide6.QtMultimedia import QSoundEffect
+
+
+def _sound_effect_type():
+    from PySide6.QtMultimedia import QSoundEffect
+    return QSoundEffect
 
 
 class AudioService(QObject):
@@ -16,7 +25,7 @@ class AudioService(QObject):
 
     def _effect(self, name: str) -> QSoundEffect:
         if name not in self._effects:
-            effect = QSoundEffect(self)
+            effect = _sound_effect_type()(self)
             self._effects[name] = effect
             effect.statusChanged.connect(lambda: self._on_status(name))
             effect.setVolume(1.0)
@@ -30,11 +39,11 @@ class AudioService(QObject):
             return
         effect = self._effects[name]
         status = effect.status()
-        if status == QSoundEffect.Status.Ready:
+        if status == type(effect).Status.Ready:
             self._pending.discard(name)
             effect.stop()
             effect.play()
-        elif status == QSoundEffect.Status.Error:
+        elif status == type(effect).Status.Error:
             self._pending.discard(name)
 
     def _play(self, name: str) -> None:
