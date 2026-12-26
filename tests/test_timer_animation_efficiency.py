@@ -53,3 +53,30 @@ def test_mini_dial_hidden_and_duplicate_updates(qapp):
         assert dial.progress == 100 / 300
     finally:
         dial.close()
+
+
+def test_circular_timer_render_cache(qapp):
+    dial = CircularTimer()
+    try:
+        dial.resize(280, 280)
+        dial.set_time(900, 1500, TimerMode.FOCUS)
+        geometry = dial._render_geometry()
+        layer = dial._static_background(*geometry)
+        assert not layer.isNull()
+        assert dial._static_background(*geometry) is layer
+        pens = dial._progress_pens(geometry[1])
+        assert len(pens) == 5
+        assert dial._progress_pens(geometry[1]) is pens
+        dial.progress = 0.59
+        assert dial._static_background(*geometry) is layer
+        dial.set_time(899, 1500, TimerMode.FOCUS)
+        next_layer = dial._static_background(*geometry)
+        assert next_layer is not layer
+        dial.set_theme("light")
+        assert dial._static_background(*geometry) is not next_layer
+        assert dial._progress_pens(geometry[1]) is not pens
+        dial.resize(320, 320)
+        resized = dial._static_background(*dial._render_geometry())
+        assert resized.width() / resized.devicePixelRatio() >= 320
+    finally:
+        dial.close()
