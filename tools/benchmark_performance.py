@@ -159,6 +159,10 @@ def main():
             window = main_window.MainWindow()
             print(f"MainWindow construction: {(perf_counter()-start)*1000:.3f} ms")
             try:
+                if args.memory:
+                    print(f"Memory / before secondary pages: RSS={process.memory_info().rss / 1048576:.3f} MiB")
+                window.ensure_page("statistics")
+                window.ensure_page("history")
                 measure("Statistics refresh", window.statistics_page.refresh)
                 measure("History refresh", window.history_page.refresh)
                 measure("Tray status (100 calls)", lambda: [window.tray._update_tray_status() for _ in range(100)])
