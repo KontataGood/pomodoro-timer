@@ -260,5 +260,6 @@ class PomodoroTimer(QObject):
         self.long_break_seconds = long_break_minutes * 60
         self.sessions_before_long_break = sessions_before_long_break
 
-        # Сбрасываем текущий режим с учётом новых параметров.
+        # Сбрасываем изменённые длительности всех режимов, включая неактивные.
+        self._remaining_by_mode = {mode: self.duration_for(mode) for mode in TimerMode}
         self.reset()
